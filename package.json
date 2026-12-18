@@ -19,7 +19,8 @@
     },
     "packageManager": "pnpm@12.8.1",
     "dependencies": {
-        "express": "^5.2.1"
+        "express": "^5.2.1",
+        "pg-promise": "^12.9.0"
     },
     "devDependencies": {
         "@types/express": "^5.0.6",
