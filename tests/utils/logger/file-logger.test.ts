@@ -16,6 +16,7 @@ const environment = vi.hoisted(() => {
     };
 });
 vi.mock("../../../src/config/environment.js", () => ({ default: environment }));
+import ApiError from "../../../src/utils/error/api-error.js";
 
 describe("Logger", () => {
     let directory: string;
@@ -179,6 +180,29 @@ describe("Logger", () => {
         expect(existsSync(expired)).toBe(true);
         vi.advanceTimersByTime(1);
         expect(existsSync(expired)).toBe(false);
+    });
+
+    it("serializes causes and redacts sensitive context and circular values", () => {
+        const logger = Logger.getLogger({ name: "test" });
+        const cause = new Error('connection failed {"password":"private-value"}');
+        const context: Record<string, unknown> = { password: "secret", authorization: "bearer-value", original: cause };
+        context.self = context;
+        const error = Object.assign(new ApiError({ message: "failed", cause }), { context });
+        for (let index = 0; index < 60; index += 1) {
+            Object.defineProperty(error, `extra${index}`, { value: index, enumerable: true });
+        }
+        logger.error({ event: "failure", message: "failed", error });
+        const record = JSON.parse(readFileSync(path.join(directory, "2026-01", "2026-01-04.log"), "utf8"));
+        expect(record.error.cause.message).toBe('connection failed {"password":[redacted]}');
+        expect(record.error.cause.stack).toBeDefined();
+        expect(record.error.context).toMatchObject({
+            password: "[redacted]",
+            authorization: "[redacted]",
+            self: "[circular]"
+        });
+        expect(() => ApiError.handle([{ condition: true, message: "wrapped", cause: error }])).toThrowError(
+            expect.objectContaining({ cause: error })
+        );
     });
 
     it("does not interrupt work when the log directory cannot be written", () => {
