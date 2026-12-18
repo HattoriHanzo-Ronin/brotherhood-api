@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, and persistent JSON logging. Authentication, user administration endpoints, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication and persistent JSON logging. User administration endpoints, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -24,9 +24,10 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Configuration | Validated environment variables for HTTP, PostgreSQL and logging |
 | Persistence Infrastructure | Reusable pg-promise client, connection settings and SQL column helpers |
 | Transactions | Normal transactions and read-only repeatable-read snapshots prepared in the composition root |
+| Authentication | HttpOnly access and refresh cookies, transactional refresh rotation and logout |
 | Users and Roles | Layered user management with ADMIN/CVZ roles, administrative scopes and transactional role writes |
 | Resource Versions | Transaction-bound version reads and change detection for the users resource |
-| Secrets | Database password loaded from a configured file and cached in memory |
+| Secrets | Database password and separate JWT signing secrets loaded from files and cached in memory |
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
 | Error Handling | Centralized HTTP error responses with diagnostic causes retained internally |
 | Logging | Persistent JSON records organized by UTC month and date |
@@ -82,11 +83,17 @@ Copy the configuration example and adjust its values:
 cp .env.example .env
 ```
 
-The start script loads `.env` when present. All variables below are required; missing or invalid values prevent startup. The values in `.env.example` are examples rather than application defaults.
+The start script loads `.env` when present. Except for `NODE_ENV`, all variables below are required; missing or invalid values prevent startup. The values in `.env.example` are examples rather than application defaults.
 
 | Variable | Description |
 | --- | --- |
 | `PORT` | HTTP port, from 1 to 65535 |
+| `NODE_ENV` | Set to `production` to require HTTPS in `APP_ORIGIN` |
+| `APP_ORIGIN` | Trusted browser origin, including scheme and optional port, without a path |
+| `JWT_SECRET_FILE` | File containing the access-token signing secret, at least 32 bytes |
+| `REFRESH_JWT_SECRET_FILE` | File containing the refresh-token signing secret, at least 32 bytes |
+| `JWT_ACCESS_TOKEN_EXPIRES_IN` | Access JWT and cookie lifetime with a unit, such as `15min` |
+| `JWT_REFRESH_TOKEN_EXPIRES_IN` | Refresh JWT and cookie lifetime with a unit, such as `7d` |
 | `HOSTDB` | PostgreSQL host |
 | `PORTDB` | PostgreSQL port, from 1 to 65535 |
 | `USERDB` | PostgreSQL user |
@@ -98,7 +105,7 @@ The start script loads `.env` when present. All variables below are required; mi
 | `LOG_CLEANUP_WEEKDAY` | UTC cleanup weekday, from 0 for Sunday to 6 for Saturday |
 | `LOG_CLEANUP_HOUR` | UTC cleanup hour, from 0 to 23 |
 
-The process must be able to read `PASSDB_FILE` and create and write files under `LOG_DIRECTORY`. Provide a non-empty password file, for example through a mounted secret, and set its path in `.env`. The password itself is read from the file rather than supplied as an environment value. The example database name and file path should be adjusted to your deployment.
+The process must be able to read `PASSDB_FILE` and create and write files under `LOG_DIRECTORY`. Provide a non-empty password file, for example through a mounted secret, and set its path in `.env`. The password itself is read from the file rather than supplied as an environment value. Use separate randomly generated signing secrets, for example generated with `openssl rand -hex 32`, and mount their files at the configured paths. The example database name and file paths should be adjusted to your deployment.
 
 ### Building and Running
 
@@ -117,7 +124,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation and role mappings. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation and authentication cookies. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -147,9 +154,25 @@ PostgreSQL change detection compares each version row's `xmin` with the transact
 
 `server-postgres.ts` constructs the model, service and facade. User listing headers and post-commit WebSocket delivery are connected with their corresponding modules in later stages.
 
+## Authentication
+
+| Method and route | Behavior |
+| --- | --- |
+| `POST /auth` | Validates `{ "username": "…", "password": "…" }`, returns `{ user }` and sets both session cookies |
+| `POST /auth/refresh` | Reads the refresh cookie, rotates the stored refresh token and returns `{ user }` with replacement cookies |
+| `DELETE /auth` | Requires a valid access cookie, revokes the refresh cookie's session, clears both cookies and returns `204` |
+
+Tokens are delivered through cookies rather than JSON. Both cookies use `HttpOnly` and `SameSite=Strict`; `Secure` is enabled when `APP_ORIGIN` uses HTTPS. The access cookie uses path `/`, and the refresh cookie uses `/auth`. Cookie lifetimes match the JWT durations, and successful session responses use `Cache-Control: no-store`.
+
+`APP_ORIGIN` identifies the trusted browser origin for mutations. Requests with an `Origin` header must match it exactly; a supplied `Sec-Fetch-Site` must be `same-origin`. Requests without either header are accepted. This check does not configure cross-origin browser access or add CORS headers. Serve the web application and API through the same browser origin for this contract; private server-to-server addresses can differ. Development accepts HTTP origins; `NODE_ENV=production` requires HTTPS.
+
+Access and refresh JWTs use separate signing secrets. Access claims contain the user identifier, roles and scope; refresh claims contain the identifier and a unique session token identifier. Refresh creates its replacement and deletes the previous stored token in one transaction. If the previous token has already been consumed, renewal fails. Logout revokes the refresh token; previously issued access JWTs retain their claims until expiration.
+
+The external database must also provide `refresh_tokens`, `pgcrypto` and the database-side logic that hashes `users.password` on insertion and updates and `refresh_tokens.token` on insertion. Refresh lookup uses the SHA-256 digest of the supplied token. The `refresh_tokens_user_active` check prevents token issuance for inactive users. The API does not create these schema objects.
+
 ## Users and Roles
 
-The user and role modules provide models, services, mappers and facades composed in `server-postgres.ts`. They are domain components at this stage; HTTP administration routes and authentication are introduced in subsequent modules.
+The user and role modules provide models, services, mappers and facades composed in `server-postgres.ts`. They are domain components at this stage; authentication uses these components now, and HTTP administration routes are introduced in a subsequent module.
 
 Usernames preserve their case and accept 3–30 letters, digits, hyphens or underscores. Passwords require 8–128 characters and must satisfy the shared password format. Validation normalizes role and scope values to `ADMIN` or `CVZ`.
 
@@ -201,6 +224,7 @@ Cleanup runs when the logger is initialized and then weekly at the configured UT
 ```text
 src/
     config/
+    controllers/
     facades/
         impl/
     mappers/
@@ -210,17 +234,22 @@ src/
         impl/
             postgres/
                 data-versions/
+                refresh-tokens/
                 user-roles/
                 users/
+    routes/
     schemas/
         common/
     services/
         impl/
     types/
+        app/
         auth/
         config/
         data-versions/
+        express/
         logger/
+        refresh-tokens/
         user-roles/
         users/
         utils/
@@ -230,6 +259,8 @@ src/
         error/
             postgres/
         logger/
+        token-providers/
+            impl/
         validate-utils.ts
         zod-utils.ts
         postgres-db-utils.ts
@@ -238,11 +269,15 @@ src/
 tests/
     config/
     facades/
+    fixtures/
+    http/
     mappers/
     middlewares/
     schemas/
+    services/
     utils/
         logger/
+        token-providers/
         postgres-db-utils.test.ts
 ```
 
@@ -265,7 +300,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Centralized validation and API errors
 - [x] Resource version tracking
 - [x] User and role management
-- [ ] Cookie-based authentication and refresh tokens
+- [x] Cookie-based authentication and refresh tokens
 - [ ] User administration endpoints
 - [ ] Primary and secondary account linking
 - [ ] Authenticated WebSocket sessions
