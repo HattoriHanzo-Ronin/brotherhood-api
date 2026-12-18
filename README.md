@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling and persistent JSON logging. Authentication, user management, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking and persistent JSON logging. Authentication, user management, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -24,13 +24,14 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Configuration | Validated environment variables for HTTP, PostgreSQL and logging |
 | Persistence Infrastructure | Reusable pg-promise client, connection settings and SQL column helpers |
 | Transactions | Normal transactions and read-only repeatable-read snapshots prepared in the composition root |
+| Resource Versions | Transaction-bound version reads and change detection for the users resource |
 | Secrets | Database password loaded from a configured file and cached in memory |
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
 | Error Handling | Centralized HTTP error responses with diagnostic causes retained internally |
 | Logging | Persistent JSON records organized by UTC month and date |
 | Diagnostics | Error serialization, cause chains and sensitive-data redaction |
 | Retention | Startup cleanup and scheduled weekly cleanup in UTC |
-| Testing | Vitest coverage for configuration, SQL helpers, validation, HTTP error handling and file logging |
+| Testing | Vitest coverage for configuration, SQL helpers, resource versions, HTTP validation and file logging |
 
 ## Architecture
 
@@ -115,7 +116,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup and diagnostic sanitization. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision and changed-resource filtering. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -128,7 +129,22 @@ Tests currently cover environment validation, required database secret configura
 
 `PostgresDbUtils` creates table-aware `ColumnSet` definitions, qualifies SQL column names with aliases and provides the null/undefined predicate used to omit unset update values. These helpers retain property mappings and PostgreSQL casts when generating SQL.
 
-Database models will be added with their owning domain modules. Configure the external database separately; this infrastructure does not create its schema or tables.
+Database models are added with their owning modules; the data-version model is available for shared version reads. Configure the external database separately; this infrastructure does not create its schema or tables.
+
+## Resource Version Tracking
+
+The data-version model, service and facade read from the existing `data_versions` table. The database must provide resource identifiers and non-null versions, including a row with `id = 'users'`. Initial rows and version increments are managed by the database schema and its update rules.
+
+| Operation | Result |
+| --- | --- |
+| `getById({ id, clientTx })` | `{ version }` read through the supplied transaction |
+| `getChanged({ clientTx })` | A map containing the supported versions changed in that transaction, such as `{ users: "42" }` |
+
+Versions are selected as PostgreSQL text and remain strings through the service and facade, preserving BIGINT values beyond JavaScript's safe integer range. The facade currently exposes only the `users` resource in change maps; rows for other resources are ignored. If no supported resource changed, the map is empty.
+
+PostgreSQL change detection compares each version row's `xmin` with the transaction ID returned by `pg_current_xact_id_if_assigned()`. Callers supply the transaction client so version reads can share the same transaction or read snapshot as their associated data.
+
+`server-postgres.ts` constructs the model, service and facade. User listing headers and post-commit WebSocket delivery are connected with their corresponding modules in later stages.
 
 ## Validation and Error Handling
 
@@ -167,11 +183,20 @@ Cleanup runs when the logger is initialized and then weekly at the configured UT
 ```text
 src/
     config/
+    facades/
+        impl/
     middlewares/
+    models/
+        impl/
+            postgres/
+                data-versions/
     schemas/
         common/
+    services/
+        impl/
     types/
         config/
+        data-versions/
         logger/
         utils/
     utils/
@@ -187,6 +212,7 @@ src/
     server-postgres.ts
 tests/
     config/
+    facades/
     middlewares/
     utils/
         logger/
@@ -210,7 +236,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Persistent JSON logging
 - [x] PostgreSQL infrastructure
 - [x] Centralized validation and API errors
-- [ ] Resource version tracking
+- [x] Resource version tracking
 - [ ] User and role management
 - [ ] Cookie-based authentication and refresh tokens
 - [ ] User administration endpoints
