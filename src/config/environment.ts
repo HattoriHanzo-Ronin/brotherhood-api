@@ -1,10 +1,14 @@
 import type { Environment } from "../types/config/environment.js";
 import type { LogLevel } from "../types/logger/logger.js";
 
-const { PORT, LOG_LEVEL, LOG_DIRECTORY, LOG_RETENTION_WEEKS, LOG_CLEANUP_WEEKDAY, LOG_CLEANUP_HOUR } = process.env;
+const { PORT, LOG_LEVEL, LOG_DIRECTORY, LOG_RETENTION_WEEKS, LOG_CLEANUP_WEEKDAY, LOG_CLEANUP_HOUR, HOSTDB, PORTDB, USERDB, DB } = process.env;
 
 const ENV: Environment = Object.freeze({
     port: parseInteger("PORT", PORT, 1, 65535),
+    dbHost: required("HOSTDB", HOSTDB),
+    dbPort: parseInteger("PORTDB", PORTDB, 1, 65535),
+    dbUser: required("USERDB", USERDB),
+    dbName: required("DB", DB),
     logLevel: parseLogLevel(LOG_LEVEL),
     logDirectory: required("LOG_DIRECTORY", LOG_DIRECTORY),
     logRetentionWeeks: parseInteger("LOG_RETENTION_WEEKS", LOG_RETENTION_WEEKS, 1, Number.MAX_SAFE_INTEGER),

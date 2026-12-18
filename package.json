@@ -4,9 +4,9 @@
     "private": true,
     "license": "MIT",
     "type": "module",
-    "main": "dist/server.js",
+    "main": "dist/server-postgres.js",
     "scripts": {
-        "start": "node --env-file-if-exists=.env dist/server.js",
+        "start": "node --env-file-if-exists=.env dist/server-postgres.js",
         "build": "tsc --project tsconfig.build.json",
         "typecheck": "tsc --noEmit",
         "lint": "eslint .",
