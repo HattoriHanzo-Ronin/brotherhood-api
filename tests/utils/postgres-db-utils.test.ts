@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import USERS_COLUMNS from "../../src/models/impl/postgres/users/columns.js";
 import PostgresClient from "../../src/utils/connection/postgres/postgres-client.js";
 import PostgresDbUtils from "../../src/utils/postgres-db-utils.js";
 
@@ -16,5 +17,10 @@ describe("PostgresDbUtils", () => {
         );
         expect(PostgresClient.helpers().insert({ role: "CVZ" }, columns))
             .toBe('insert into "user_roles"("role") values(\'CVZ\'::user_role_enum)');
+    });
+
+    it("leaves unset user fields out of updates and preserves requested false values", () => {
+        expect(PostgresClient.helpers().update({ username: undefined, password: undefined, active: false }, USERS_COLUMNS.update))
+            .toBe('update "users" set "active"=false');
     });
 });
