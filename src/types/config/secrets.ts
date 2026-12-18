@@ -1,1 +1,5 @@
-export type Secret = Readonly<{ passDb: string }>;
+export type Secret = Readonly<{
+    passDb: string;
+    jwtSecret: string;
+    refreshJwtSecret: string;
+}>;
