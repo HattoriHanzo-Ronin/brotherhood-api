@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking and persistent JSON logging. Authentication, user management, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, and persistent JSON logging. Authentication, user administration endpoints, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -24,6 +24,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Configuration | Validated environment variables for HTTP, PostgreSQL and logging |
 | Persistence Infrastructure | Reusable pg-promise client, connection settings and SQL column helpers |
 | Transactions | Normal transactions and read-only repeatable-read snapshots prepared in the composition root |
+| Users and Roles | Layered user management with ADMIN/CVZ roles, administrative scopes and transactional role writes |
 | Resource Versions | Transaction-bound version reads and change detection for the users resource |
 | Secrets | Database password loaded from a configured file and cached in memory |
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
@@ -116,7 +117,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision and changed-resource filtering. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation and role mappings. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -146,6 +147,23 @@ PostgreSQL change detection compares each version row's `xmin` with the transact
 
 `server-postgres.ts` constructs the model, service and facade. User listing headers and post-commit WebSocket delivery are connected with their corresponding modules in later stages.
 
+## Users and Roles
+
+The user and role modules provide models, services, mappers and facades composed in `server-postgres.ts`. They are domain components at this stage; HTTP administration routes and authentication are introduced in subsequent modules.
+
+Usernames preserve their case and accept 3–30 letters, digits, hyphens or underscores. Passwords require 8–128 characters and must satisfy the shared password format. Validation normalizes role and scope values to `ADMIN` or `CVZ`.
+
+| Access rule | Behavior |
+| --- | --- |
+| `ADMIN` scope | Allows management of all users and assignment of roles and scopes |
+| `CVZ` scope | Restricts management to users whose roles fall within that scope; new accounts inherit that role |
+| ACL visibility | Roles and scopes are returned to administrators with `ADMIN` scope; limited administrators receive user data without ACL fields |
+| Self-service | Updates to other accounts, roles, scopes and active status require administrative permissions; password changes verify the current password |
+
+An administrator with `ADMIN` scope must supply roles when creating an account. Scopes belong to accounts with the `ADMIN` role. User creation and role writes share a transaction; replacing roles deletes and reinserts assignments through the supplied transaction. Listing reads the version, users and roles in one read-only snapshot, then filters results according to the caller's scope.
+
+The external database must provide `users`, `user_roles` and the `user_role_enum` PostgreSQL type with `ADMIN` and `CVZ` values, along with the `users` row in `data_versions`. Database-side password storage and updates remain the responsibility of the existing schema; password checks use PostgreSQL `crypt`. Username uniqueness violations map to `409 USER_USERNAME_ALREADY_EXISTS`. No database schema is created by the API.
+
 ## Validation and Error Handling
 
 `ZodUtils` provides shared validation messages, schema composition, case-insensitive enum normalization and custom refinement helpers. Validation failures produce an `ApiError` with HTTP `400`, the `VALIDATION_FAILED` code and optional field details. A shared UUID schema is available under `src/schemas/common/id-schema.ts`.
@@ -162,7 +180,7 @@ PostgreSQL change detection compares each version row's `xmin` with the transact
 
 The shared middleware preserves explicit API errors, translates malformed JSON into `400` and payload-limit errors into `413`, and returns `404 ROUTE_NOT_FOUND` for unknown paths. Unexpected failures return `500 INTERNAL_ERROR` with a generic message, while the original error is recorded once for diagnosis. HTTP error records retain the request path in `httpPath` without its query string.
 
-Domain routes will apply their schemas and body parsers as they are introduced. Domain-specific PostgreSQL constraint mappings are added alongside their owning modules; this stage prepares the common error infrastructure.
+Domain routes will apply their schemas and body parsers as they are introduced. The user module maps PostgreSQL uniqueness failures to the user conflict error; other domain mappings are introduced with their owning modules.
 
 ## Logging
 
@@ -185,19 +203,26 @@ src/
     config/
     facades/
         impl/
+    mappers/
+        impl/
     middlewares/
     models/
         impl/
             postgres/
                 data-versions/
+                user-roles/
+                users/
     schemas/
         common/
     services/
         impl/
     types/
+        auth/
         config/
         data-versions/
         logger/
+        user-roles/
+        users/
         utils/
     utils/
         connection/
@@ -213,7 +238,9 @@ src/
 tests/
     config/
     facades/
+    mappers/
     middlewares/
+    schemas/
     utils/
         logger/
         postgres-db-utils.test.ts
@@ -237,7 +264,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] PostgreSQL infrastructure
 - [x] Centralized validation and API errors
 - [x] Resource version tracking
-- [ ] User and role management
+- [x] User and role management
 - [ ] Cookie-based authentication and refresh tokens
 - [ ] User administration endpoints
 - [ ] Primary and secondary account linking
