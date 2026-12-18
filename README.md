@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication and persistent JSON logging. User administration endpoints, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints and persistent JSON logging. Real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -25,7 +25,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Persistence Infrastructure | Reusable pg-promise client, connection settings and SQL column helpers |
 | Transactions | Normal transactions and read-only repeatable-read snapshots prepared in the composition root |
 | Authentication | HttpOnly access and refresh cookies, transactional refresh rotation and logout |
-| Users and Roles | Layered user management with ADMIN/CVZ roles, administrative scopes and transactional role writes |
+| Users and Roles | HTTP administration and self-service endpoints with ADMIN/CVZ roles, scopes and transactional role writes |
 | Resource Versions | Transaction-bound version reads and change detection for the users resource |
 | Secrets | Database password and separate JWT signing secrets loaded from files and cached in memory |
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
@@ -124,7 +124,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation and authentication cookies. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies and user administration endpoints. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -152,7 +152,7 @@ Versions are selected as PostgreSQL text and remain strings through the service 
 
 PostgreSQL change detection compares each version row's `xmin` with the transaction ID returned by `pg_current_xact_id_if_assigned()`. Callers supply the transaction client so version reads can share the same transaction or read snapshot as their associated data.
 
-`server-postgres.ts` constructs the model, service and facade. User listing headers and post-commit WebSocket delivery are connected with their corresponding modules in later stages.
+`server-postgres.ts` constructs the model, service and facade. The users listing returns its snapshot version in the `Data-Version` header. Post-commit WebSocket delivery is connected in a later module.
 
 ## Authentication
 
@@ -172,7 +172,18 @@ The external database must also provide `refresh_tokens`, `pgcrypto` and the dat
 
 ## Users and Roles
 
-The user and role modules provide models, services, mappers and facades composed in `server-postgres.ts`. They are domain components at this stage; authentication uses these components now, and HTTP administration routes are introduced in a subsequent module.
+The user and role modules provide models, services, mappers and facades composed in `server-postgres.ts`. Authentication and the `/users` HTTP routes use these components. The controller handles validation and HTTP responses, while the facade retains scope checks and transaction boundaries.
+
+| Method and route | Access and response |
+| --- | --- |
+| `GET /users` | `ADMIN` role; returns the accessible users as an array and the snapshot version in `Data-Version` |
+| `GET /users/:id` | `ADMIN` role; returns an accessible user or `404` |
+| `POST /users` | `ADMIN` role; receives username, password, active and permitted roles/scope; returns the created user with `201` |
+| `PATCH /users` and `PUT /users` | Authenticated; receives an `id` and fields to update; the facade applies administrative and self-service rules |
+| `PATCH /users/password` and `PUT /users/password` | Authenticated; receives currentPassword and newPassword; returns `200` with no body |
+| `DELETE /users/:id` | `ADMIN` role; deletes an accessible user and returns `{ id }` |
+
+All routes require an access cookie. Mutations also apply the configured origin check, and JSON bodies are limited to 16 KiB. UUIDs and bodies are validated with the existing schemas. `PUT` and `PATCH` share the same update handlers and partial-update contract. Unknown routes return `404` before authentication is applied; invalid UUIDs on matching routes are validated after access checks.
 
 Usernames preserve their case and accept 3–30 letters, digits, hyphens or underscores. Passwords require 8–128 characters and must satisfy the shared password format. Validation normalizes role and scope values to `ADMIN` or `CVZ`.
 
@@ -301,7 +312,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Resource version tracking
 - [x] User and role management
 - [x] Cookie-based authentication and refresh tokens
-- [ ] User administration endpoints
+- [x] User administration endpoints
 - [ ] Primary and secondary account linking
 - [ ] Authenticated WebSocket sessions
 - [ ] Transactional notifications across API replicas
