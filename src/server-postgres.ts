@@ -5,6 +5,7 @@ import ENV from "./config/environment.js";
 import LOG_EVENT from "./config/log-events.js";
 import SECRETS from "./config/secrets.js";
 import AuthController from "./controllers/auth-controller.js";
+import UsersController from "./controllers/users-controller.js";
 import DefaultAuthFacade from "./facades/impl/default-auth-facade.js";
 import DefaultUserRolesFacade from "./facades/impl/default-user-roles-facade.js";
 import DefaultUsersFacade from "./facades/impl/default-users-facade.js";
@@ -71,6 +72,7 @@ const authFacade = new DefaultAuthFacade({
 });
 const app = createApp({
     authController: new AuthController({ authFacade, secure: secureCookies, lifetimes }),
+    usersController: new UsersController({ usersFacade }),
     accessTokenProvider,
     appOrigin
 });
