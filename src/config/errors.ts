@@ -1,5 +1,6 @@
 const API_ERROR = Object.freeze({
     routeNotFound: "ROUTE_NOT_FOUND",
+    originNotAllowed: "ORIGIN_NOT_ALLOWED",
     payloadTooLarge: "PAYLOAD_TOO_LARGE",
     internalError: "INTERNAL_ERROR",
     validationFailed: "VALIDATION_FAILED",
@@ -12,6 +13,9 @@ const API_ERROR = Object.freeze({
     aclRoleRequired: "ACL_ROLE_REQUIRED",
     aclRoleCreateFailed: "ACL_ROLE_CREATE_FAILED",
     aclRoleUpdateFailed: "ACL_ROLE_UPDATE_FAILED",
+    authenticationRequired: "AUTHENTICATION_REQUIRED",
+    refreshTokenUserNotFound: "REFRESH_TOKEN_USER_NOT_FOUND",
+    invalidToken: "INVALID_TOKEN",
 } as const);
 
 export default API_ERROR;

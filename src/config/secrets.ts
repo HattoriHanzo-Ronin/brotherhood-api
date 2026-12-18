@@ -6,6 +6,12 @@ const SECRETS: Secret = Object.freeze({
     get passDb() {
         return getSecret("passDb", "PASSDB_FILE");
     },
+    get jwtSecret() {
+        return getSecret("jwtSecret", "JWT_SECRET_FILE", 32);
+    },
+    get refreshJwtSecret() {
+        return getSecret("refreshJwtSecret", "REFRESH_JWT_SECRET_FILE", 32);
+    }
 });
 
 function getSecret(key: keyof Secret, variable: string, minBytes = 1): string {

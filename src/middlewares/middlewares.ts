@@ -1,10 +1,23 @@
-import type { NextFunction, Request, Response } from "express";
+import { parseCookie } from "cookie";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
+import { AUTH_COOKIE } from "../config/constants.js";
 import API_ERROR from "../config/errors.js";
+import type { AuthAccessTokenPayload, VerifiedAccessToken } from "../types/auth/auth-facade.js";
+import type TokenProvider from "../utils/token-providers/token-provider.js";
+import type { Role } from "../types/user-roles/user-roles-model.js";
 import LOG_EVENT from "../config/log-events.js";
 import Logger from "../utils/logger/logger.js";
 import ApiError from "../utils/error/api-error.js";
 
-const { routeNotFound: routeNotFoundCode, payloadTooLarge, internalError, validationFailed } = API_ERROR;
+const {
+    routeNotFound: routeNotFoundCode,
+    originNotAllowed,
+    payloadTooLarge,
+    internalError,
+    validationFailed,
+    authenticationRequired,
+    aclPermissionDenied
+} = API_ERROR;
 const { httpRequestFailed } = LOG_EVENT;
 
 /**
@@ -33,7 +46,7 @@ export default class Middlewares {
      * @param res Response
      * @param next Next error middleware
      */
-    static errorHandler(error: unknown, { method, path }: Request, res: Response, next: NextFunction): void {
+    static errorHandler(error: unknown, { method, path, user }: Request, res: Response, next: NextFunction): void {
         if (res.headersSent) {
             next(error);
             return;
@@ -42,7 +55,7 @@ export default class Middlewares {
         if (error instanceof ApiError) {
             const { status, code, message, details } = error;
             if (status >= 500) {
-                Middlewares.logRequestFailure({ method, path }, error);
+                Middlewares.logRequestFailure({ method, path, user }, error);
             }
 
             res.status(status).json({ code, message, details });
@@ -61,15 +74,89 @@ export default class Middlewares {
             }
         }
 
-        Middlewares.logRequestFailure({ method, path }, error);
+        Middlewares.logRequestFailure({ method, path, user }, error);
         res.status(500).json({ code: internalError, message: "Error inesperado" });
     }
 
-    private static logRequestFailure({ method, path }: Pick<Request, "method" | "path">, error: unknown): void {
+    /**
+     * Authenticates the access token cookie
+     *
+     * @param params.accessTokenProvider Access token provider
+     * @param [params.optional] Allows requests without a valid access token
+     * @returns Authentication middleware
+     */
+    static requireAuth({
+        accessTokenProvider, optional = false
+    }: {
+        accessTokenProvider: TokenProvider<AuthAccessTokenPayload, VerifiedAccessToken>;
+        optional?: boolean;
+    }): RequestHandler {
+        return (req, res, next) => {
+            const token = parseCookie(req.headers.cookie ?? "")[AUTH_COOKIE.access];
+            if (!token && !optional) {
+                throw new ApiError({
+                    message: "No hay sesión",
+                    status: 401,
+                    apiError: authenticationRequired
+                });
+            }
+
+            if (token) {
+                try {
+                    req.user = accessTokenProvider.verify({ token });
+                } catch (error) {
+                    if (!optional || !(error instanceof ApiError && error.code === API_ERROR.invalidToken)) {
+                        throw error;
+                    }
+                }
+            }
+
+            res.set("Cache-Control", "no-store");
+            next();
+        };
+    }
+
+    /**
+     * Restricts cookie-authenticated mutations to the configured origin
+     *
+     * @param appOrigin Trusted browser origin
+     * @returns Origin validation middleware
+     */
+    static requireSameOrigin(appOrigin: string): RequestHandler {
+        return (req, _res, next) => {
+            const origin = req.get("Origin");
+            const fetchSite = req.get("Sec-Fetch-Site");
+            const originMismatch = origin !== undefined && origin !== appOrigin;
+            const fetchSiteMismatch = fetchSite !== undefined && fetchSite !== "same-origin";
+            if (originMismatch || fetchSiteMismatch) {
+                throw new ApiError(403, originNotAllowed, "Origen no permitido");
+            }
+
+            next();
+        };
+    }
+
+    /**
+     * Restricts access to authenticated users with one of the specified roles
+     *
+     * @param roles Allowed roles
+     * @returns Authorization middleware
+     */
+    static authorizedRoles(roles: Role[]): RequestHandler {
+        return ({ user }, _res, next) => {
+            if (!user.roles.some((role) => roles.includes(role))) {
+                throw new ApiError(403, aclPermissionDenied, "No tiene permisos para realizar esa acción");
+            }
+
+            next();
+        };
+    }
+
+    private static logRequestFailure({ method, path, user }: Pick<Request, "method" | "path" | "user">, error: unknown): void {
         Middlewares.LOGGER.error({
             event: httpRequestFailed,
             message: "API request failed",
-            context: `Method: ${method}`,
+            context: `Method: ${method}${user ? `\nUser: ${user.id}` : ""}`,
             httpPath: path,
             error
         });

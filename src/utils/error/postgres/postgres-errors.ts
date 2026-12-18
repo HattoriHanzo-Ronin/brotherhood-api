@@ -2,6 +2,8 @@ import { DatabaseError } from "pg-protocol";
 import API_ERROR from "../../../config/errors.js";
 import ApiError from "../api-error.js";
 
+const { userUsernameAlreadyExists, refreshTokenUserNotFound, invalidToken } = API_ERROR;
+
 /**
  * Translates PostgreSQL constraint errors
  *
@@ -28,7 +30,36 @@ export default class PostgresErrors {
                 condition: code === PostgresErrors.UNIQUE_VIOLATION,
                 message: "El nombre de usuario ya está en uso",
                 status: 409,
-                apiError: API_ERROR.userUsernameAlreadyExists,
+                apiError: userUsernameAlreadyExists,
+                cause: error
+            }
+        ]);
+    }
+
+    /**
+     * Translates refresh token PostgreSQL errors
+     *
+     * @param error Caught error to translate
+     */
+    static refreshTokens(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        const { code, constraint } = error;
+        ApiError.handle([
+            {
+                condition: code === PostgresErrors.CHECK_VIOLATION && constraint === "refresh_tokens_user_active",
+                message: "Token no válido",
+                status: 401,
+                apiError: invalidToken,
+                cause: error
+            },
+            {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION,
+                message: "El usuario no existe",
+                status: 404,
+                apiError: refreshTokenUserNotFound,
                 cause: error
             }
         ]);

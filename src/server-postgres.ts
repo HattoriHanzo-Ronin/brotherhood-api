@@ -4,6 +4,8 @@ import createApp from "./app.js";
 import ENV from "./config/environment.js";
 import LOG_EVENT from "./config/log-events.js";
 import SECRETS from "./config/secrets.js";
+import AuthController from "./controllers/auth-controller.js";
+import DefaultAuthFacade from "./facades/impl/default-auth-facade.js";
 import DefaultUserRolesFacade from "./facades/impl/default-user-roles-facade.js";
 import DefaultUsersFacade from "./facades/impl/default-users-facade.js";
 import DefaultUserRolesMapper from "./mappers/impl/default-user-roles-mapper.js";
@@ -11,17 +13,22 @@ import DefaultUsersMapper from "./mappers/impl/default-users-mapper.js";
 import DefaultDataVersionsModel from "./models/impl/postgres/data-versions/default-data-versions-model.js";
 import DefaultDataVersionsService from "./services/impl/default-data-versions-service.js";
 import DefaultDataVersionsFacade from "./facades/impl/default-data-versions-facade.js";
+import DefaultRefreshTokensModel from "./models/impl/postgres/refresh-tokens/default-refresh-tokens-model.js";
 import DefaultUsersModel from "./models/impl/postgres/users/default-users-model.js";
 import DefaultUserRolesModel from "./models/impl/postgres/user-roles/default-user-roles-model.js";
+import DefaultRefreshTokensService from "./services/impl/default-refresh-tokens-service.js";
 import DefaultUserRolesService from "./services/impl/default-user-roles-service.js";
 import DefaultUsersService from "./services/impl/default-users-service.js";
 import PostgresClient from "./utils/connection/postgres/postgres-client.js";
 import PostgresErrors from "./utils/error/postgres/postgres-errors.js";
 import Logger from "./utils/logger/logger.js";
+import JwtProvider from "./utils/token-providers/impl/jwt-token-provider.js";
+import type { AuthAccessTokenPayload, AuthRefreshTokenPayload, VerifiedAccessToken } from "./types/auth/auth-facade.js";
 
 const { serviceStartFailed } = LOG_EVENT;
-const { port, dbHost, dbPort, dbUser, dbName } = ENV;
-const { passDb } = SECRETS;
+const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn } = ENV;
+const { passDb, jwtSecret, refreshJwtSecret } = SECRETS;
+const lifetimes = { access: jwtAccessTokenExpiresIn, refresh: jwtRefreshTokenExpiresIn };
 const logger = Logger.getLogger({ name: "server" });
 
 const db = PostgresClient.create({ dbHost, dbPort, dbUser, dbName, passDb });
@@ -43,7 +50,30 @@ const usersFacade = new DefaultUsersFacade<ITask<unknown>>({
     readSnapshot,
     tx
 });
-const app = createApp();
+const refreshTokensService = new DefaultRefreshTokensService({
+    refreshTokensModel: new DefaultRefreshTokensModel(db),
+    entityError: PostgresErrors.refreshTokens
+});
+const accessTokenProvider = new JwtProvider<AuthAccessTokenPayload, VerifiedAccessToken>({
+    secret: jwtSecret,
+    expiresIn: jwtAccessTokenExpiresIn
+});
+const refreshTokenProvider = new JwtProvider<AuthRefreshTokenPayload>({
+    secret: refreshJwtSecret,
+    expiresIn: jwtRefreshTokenExpiresIn
+});
+const authFacade = new DefaultAuthFacade({
+    usersFacade,
+    refreshTokensService,
+    accessTokenProvider,
+    refreshTokenProvider,
+    tx
+});
+const app = createApp({
+    authController: new AuthController({ authFacade, secure: secureCookies, lifetimes }),
+    accessTokenProvider,
+    appOrigin
+});
 
 const server = createServer(app);
 server.once("error", (error) => {
