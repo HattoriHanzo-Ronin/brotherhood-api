@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { vi } from "vitest";
 import createApp from "../../src/app.js";
 import AuthController from "../../src/controllers/auth-controller.js";
+import UsersController from "../../src/controllers/users-controller.js";
 import DefaultAuthFacade from "../../src/facades/impl/default-auth-facade.js";
 import DefaultUserRolesFacade from "../../src/facades/impl/default-user-roles-facade.js";
 import DefaultUsersFacade from "../../src/facades/impl/default-users-facade.js";
@@ -212,6 +213,7 @@ export async function createAuthTestApp() {
     });
     const app = createApp({
         authController: new AuthController({ authFacade, secure: true, lifetimes: TOKEN_LIFETIMES }),
+        usersController: new UsersController({ usersFacade }),
         accessTokenProvider,
         appOrigin: APP_ORIGIN
     });

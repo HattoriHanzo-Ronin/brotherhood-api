@@ -29,8 +29,9 @@ describe("Auth HTTP", () => {
             expect(header).toContain("SameSite=Strict");
         }
 
-        const [, refresh] = cookies(response);
+        const [access, refresh] = cookies(response);
         expect(app.getSessionCount()).toBe(1);
+        expect((await app.request("/users", { headers: { Cookie: access } })).status).toBe(200);
 
         const refreshRequest = { method: "POST", headers: { Cookie: refresh, Origin: APP_ORIGIN } };
         const results = await Promise.all([app.request("/auth/refresh", refreshRequest), app.request("/auth/refresh", refreshRequest)]);
@@ -39,6 +40,7 @@ describe("Auth HTTP", () => {
         expect(await success.json()).toMatchObject({ user: { id: ADMIN_ID } });
         const [nextAccess, nextRefresh] = cookies(success);
         expect(nextRefresh).not.toBe(refresh);
+        expect((await app.request("/users", { headers: { Cookie: access } })).status).toBe(200);
 
         const unauthorizedLogout = await app.request("/auth", { method: "DELETE", headers: { Cookie: nextRefresh } });
         expect(unauthorizedLogout.status).toBe(401);
@@ -52,6 +54,7 @@ describe("Auth HTTP", () => {
             expect.stringMatching(/^refresh_token=; Path=\/auth;/)
         ]);
         expect(app.getSessionCount()).toBe(0);
+        expect((await app.request("/users", { headers: { Cookie: nextAccess } })).status).toBe(200);
         expect((await app.request("/auth/refresh", { method: "POST", headers: { Cookie: nextRefresh } })).status).toBe(401);
     });
 
@@ -112,7 +115,7 @@ describe("Auth HTTP", () => {
 
         const response = await app.request("/auth", { method: "POST", ...json({ username: "admin", password: PASSWORD }) });
         const [, refresh] = cookies(response);
-        const invalid = await app.request("/auth", { method: "DELETE", headers: { Cookie: refresh.replace("refresh_token=", "access_token=") } });
+        const invalid = await app.request("/users", { headers: { Cookie: refresh.replace("refresh_token=", "access_token=") } });
         expect(invalid.status).toBe(401);
         expect(await invalid.json()).toMatchObject({ code: "INVALID_TOKEN" });
         expect((await app.request("/auth/unknown", { method: "POST" })).status).toBe(404);
