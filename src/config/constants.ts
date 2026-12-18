@@ -1,3 +1,5 @@
+const USER_ROLE = Object.freeze({ admin: "ADMIN", cvz: "CVZ" } as const);
+
 const SOCKET_ENTITY = Object.freeze({ users: "users" } as const);
 
-export { SOCKET_ENTITY };
+export { USER_ROLE, SOCKET_ENTITY };
