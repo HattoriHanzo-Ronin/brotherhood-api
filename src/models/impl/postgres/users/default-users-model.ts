@@ -1,0 +1,62 @@
+import pgPromise from "pg-promise";
+import type { IDatabase, ITask } from "pg-promise";
+import PostgresClient from "../../../../utils/connection/postgres/postgres-client.js";
+import USERS_COLUMNS from "./columns.js";
+import type { GetAllUsersParams, InsertUserParams, PasswordCheckResult, UpdateUserParams, UserAuthentication, UserBasicInfo, UserCredentials, DeleteUserParams, UserId, UserPasswordCheck } from "../../../../types/users/users-model.js";
+import type UsersModel from "../../../users-model.js";
+
+const { basicInfo, authentication, insert, update } = USERS_COLUMNS;
+
+/**
+ * Default PostgreSQL users model
+ *
+ * @author HattoriHanzo-Ronin
+ */
+export default class DefaultUsersModel implements UsersModel<ITask<unknown>> {
+    constructor(private readonly db: IDatabase<unknown>) {}
+
+    getAll(params?: GetAllUsersParams<ITask<unknown>>) {
+        return (params?.clientTx ?? this.db).any<UserBasicInfo>(`select ${basicInfo.names} from users`);
+    }
+
+    getById({ id }: UserId) {
+        return this.db.oneOrNone<UserBasicInfo>(`select ${basicInfo.names} from users where id = $1`, [
+            id
+        ]);
+    }
+
+    authenticate({ username, password }: UserCredentials) {
+        return this.db.oneOrNone<UserAuthentication>(
+            `select ${authentication.names} from users
+             where username = $1 and password = crypt($2, password)`,
+            [username, password]
+        );
+    }
+
+    checkPassword({ id, password }: UserPasswordCheck) {
+        return this.db.oneOrNone<PasswordCheckResult>(
+            "select true from users where id = $1 and password = crypt($2, password)",
+            [id, password]
+        );
+    }
+
+    insert({ clientTx, user }: InsertUserParams<ITask<unknown>>) {
+        return clientTx.one<UserBasicInfo>(
+            PostgresClient.helpers().insert(user, insert) + ` returning ${basicInfo.names}`
+        );
+    }
+
+    update({ clientTx, id, data }: UpdateUserParams<ITask<unknown>>) {
+        return clientTx.oneOrNone<UserBasicInfo>(
+            PostgresClient.helpers().update(data, update) + pgPromise.as.format(" where id = $1", [id]) +
+                ` returning ${basicInfo.names}`
+        );
+    }
+
+    delete({ id, clientTx }: DeleteUserParams<ITask<unknown>>) {
+        return (clientTx ?? this.db).oneOrNone<UserId>(
+            "delete from users where id = $1 returning id",
+            [id]
+        );
+    }
+}

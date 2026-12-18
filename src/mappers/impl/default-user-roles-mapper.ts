@@ -1,0 +1,53 @@
+import type { UserAcl, UserRolesMapperParams } from "../../types/user-roles/user-roles-mapper.js";
+import type { Role, UserRole } from "../../types/user-roles/user-roles-model.js";
+import { USER_ROLE } from "../../config/constants.js";
+
+const { admin, cvz } = USER_ROLE;
+
+/**
+ * Default user roles mapper
+ *
+ * @author HattoriHanzo-Ronin
+ */
+export default class DefaultUserRolesMapper {
+    static rolesByUsersToDomain(source: UserRole[]) {
+        const aclByUser = new Map<string, UserAcl>();
+        for (const { user_id: userId, role, scope } of source) {
+            const acl = aclByUser.get(userId);
+            if (role === admin) {
+                const roles = [...(acl?.roles ?? []), role];
+                const adminScope = scope?.split(",").filter((value): value is Role => value === admin || value === cvz);
+                aclByUser.set(userId, { roles, scope: adminScope });
+                continue;
+            }
+
+            if (acl) {
+                acl.roles.push(role);
+                continue;
+            }
+
+            aclByUser.set(userId, { roles: [role] });
+        }
+
+        return aclByUser;
+    }
+
+    static rolesToPersistence({ userId, roles, scope }: UserRolesMapperParams) {
+        if (!roles) {
+            return undefined;
+        }
+
+        if (scope === undefined) {
+            return roles.map((role) => ({ user_id: userId, role, scope: null }));
+        }
+
+        const serializedScope = scope.join(",");
+        return roles.map((role) => {
+            if (role === admin) {
+                return { user_id: userId, role, scope: serializedScope };
+            }
+
+            return { user_id: userId, role, scope: null };
+        });
+    }
+}

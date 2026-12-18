@@ -4,10 +4,19 @@ import createApp from "./app.js";
 import ENV from "./config/environment.js";
 import LOG_EVENT from "./config/log-events.js";
 import SECRETS from "./config/secrets.js";
+import DefaultUserRolesFacade from "./facades/impl/default-user-roles-facade.js";
+import DefaultUsersFacade from "./facades/impl/default-users-facade.js";
+import DefaultUserRolesMapper from "./mappers/impl/default-user-roles-mapper.js";
+import DefaultUsersMapper from "./mappers/impl/default-users-mapper.js";
 import DefaultDataVersionsModel from "./models/impl/postgres/data-versions/default-data-versions-model.js";
 import DefaultDataVersionsService from "./services/impl/default-data-versions-service.js";
 import DefaultDataVersionsFacade from "./facades/impl/default-data-versions-facade.js";
+import DefaultUsersModel from "./models/impl/postgres/users/default-users-model.js";
+import DefaultUserRolesModel from "./models/impl/postgres/user-roles/default-user-roles-model.js";
+import DefaultUserRolesService from "./services/impl/default-user-roles-service.js";
+import DefaultUsersService from "./services/impl/default-users-service.js";
 import PostgresClient from "./utils/connection/postgres/postgres-client.js";
+import PostgresErrors from "./utils/error/postgres/postgres-errors.js";
 import Logger from "./utils/logger/logger.js";
 
 const { serviceStartFailed } = LOG_EVENT;
@@ -23,6 +32,17 @@ const { TransactionMode, isolationLevel } = pgPromise.txMode;
 const SNAPSHOT_MODE = new TransactionMode({ tiLevel: isolationLevel.repeatableRead, readOnly: true });
 const readSnapshot = <Result>(callback: (clientTx: ITask<unknown>) => Promise<Result>) => db.tx({ mode: SNAPSHOT_MODE }, callback);
 const tx = <Result>(callback: (clientTx: ITask<unknown>) => Result | Promise<Result>) => db.tx(callback);
+const usersService = new DefaultUsersService({ usersModel: new DefaultUsersModel(db), entityError: PostgresErrors.users });
+const userRolesService = new DefaultUserRolesService({ userRolesModel: new DefaultUserRolesModel(db) });
+const userRolesFacade = new DefaultUserRolesFacade({ userRolesService, userRolesMapper: DefaultUserRolesMapper });
+const usersFacade = new DefaultUsersFacade<ITask<unknown>>({
+    usersService,
+    usersMapper: DefaultUsersMapper,
+    userRolesFacade,
+    dataVersionsFacade,
+    readSnapshot,
+    tx
+});
 const app = createApp();
 
 const server = createServer(app);
