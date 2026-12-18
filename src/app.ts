@@ -1,14 +1,10 @@
 import express from "express";
 import type { Express } from "express";
-import { errorHandler, routeNotFound } from "./middlewares/middlewares.js";
+import Middlewares from "./middlewares/middlewares.js";
 
-/**
- * Creates the Express application
- *
- * @returns Configured Express application
- */
 export default function createApp(): Express {
     const app = express();
+    const { errorHandler, routeNotFound } = Middlewares;
 
     app.disable("x-powered-by");
 
