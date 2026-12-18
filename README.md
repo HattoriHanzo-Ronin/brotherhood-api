@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration and persistent JSON logging. Authentication, user management, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling and persistent JSON logging. Authentication, user management, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -25,10 +25,12 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Persistence Infrastructure | Reusable pg-promise client, connection settings and SQL column helpers |
 | Transactions | Normal transactions and read-only repeatable-read snapshots prepared in the composition root |
 | Secrets | Database password loaded from a configured file and cached in memory |
+| Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
+| Error Handling | Centralized HTTP error responses with diagnostic causes retained internally |
 | Logging | Persistent JSON records organized by UTC month and date |
 | Diagnostics | Error serialization, cause chains and sensitive-data redaction |
 | Retention | Startup cleanup and scheduled weekly cleanup in UTC |
-| Testing | Vitest coverage for configuration, SQL column helpers and file logging |
+| Testing | Vitest coverage for configuration, SQL helpers, validation, HTTP error handling and file logging |
 
 ## Architecture
 
@@ -113,7 +115,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, JSON log output, level filtering, file rotation, retention, scheduled cleanup and diagnostic sanitization. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup and diagnostic sanitization. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -127,6 +129,24 @@ Tests currently cover environment validation, required database secret configura
 `PostgresDbUtils` creates table-aware `ColumnSet` definitions, qualifies SQL column names with aliases and provides the null/undefined predicate used to omit unset update values. These helpers retain property mappings and PostgreSQL casts when generating SQL.
 
 Database models will be added with their owning domain modules. Configure the external database separately; this infrastructure does not create its schema or tables.
+
+## Validation and Error Handling
+
+`ZodUtils` provides shared validation messages, schema composition, case-insensitive enum normalization and custom refinement helpers. Validation failures produce an `ApiError` with HTTP `400`, the `VALIDATION_FAILED` code and optional field details. A shared UUID schema is available under `src/schemas/common/id-schema.ts`.
+
+`ApiError` carries the response status, code, client-facing message and optional details. Its underlying cause remains available for diagnostics. Error responses use the existing JSON shape:
+
+```json
+{
+    "code": "VALIDATION_FAILED",
+    "message": "Error al validar los datos",
+    "details": [{ "field": "id", "message": "UUID no válido" }]
+}
+```
+
+The shared middleware preserves explicit API errors, translates malformed JSON into `400` and payload-limit errors into `413`, and returns `404 ROUTE_NOT_FOUND` for unknown paths. Unexpected failures return `500 INTERNAL_ERROR` with a generic message, while the original error is recorded once for diagnosis. HTTP error records retain the request path in `httpPath` without its query string.
+
+Domain routes will apply their schemas and body parsers as they are introduced. Domain-specific PostgreSQL constraint mappings are added alongside their owning modules; this stage prepares the common error infrastructure.
 
 ## Logging
 
@@ -148,6 +168,8 @@ Cleanup runs when the logger is initialized and then weekly at the configured UT
 src/
     config/
     middlewares/
+    schemas/
+        common/
     types/
         config/
         logger/
@@ -155,12 +177,17 @@ src/
     utils/
         connection/
             postgres/
+        error/
+            postgres/
         logger/
+        validate-utils.ts
+        zod-utils.ts
         postgres-db-utils.ts
     app.ts
     server-postgres.ts
 tests/
     config/
+    middlewares/
     utils/
         logger/
         postgres-db-utils.test.ts
@@ -182,7 +209,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Express and TypeScript foundation
 - [x] Persistent JSON logging
 - [x] PostgreSQL infrastructure
-- [ ] Centralized validation and API errors
+- [x] Centralized validation and API errors
 - [ ] Resource version tracking
 - [ ] User and role management
 - [ ] Cookie-based authentication and refresh tokens
