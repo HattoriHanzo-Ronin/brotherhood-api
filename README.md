@@ -3,13 +3,14 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.x-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-5-black?logo=express)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 ![Vitest](https://img.shields.io/badge/Vitest-Testing-6E9F18?logo=vitest)
 [![pnpm](https://img.shields.io/badge/pnpm-12.x-F69220?logo=pnpm&logoColor=white)](https://pnpm.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, explicit runtime configuration and persistent JSON logging. Authentication, user management, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration and persistent JSON logging. Authentication, user management, real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -20,11 +21,14 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Area | Current implementation |
 | --- | --- |
 | HTTP Foundation | Express 5 application with separate application setup and server startup |
-| Configuration | Validated environment variables for the HTTP server and logger |
+| Configuration | Validated environment variables for HTTP, PostgreSQL and logging |
+| Persistence Infrastructure | Reusable pg-promise client, connection settings and SQL column helpers |
+| Transactions | Normal transactions and read-only repeatable-read snapshots prepared in the composition root |
+| Secrets | Database password loaded from a configured file and cached in memory |
 | Logging | Persistent JSON records organized by UTC month and date |
 | Diagnostics | Error serialization, cause chains and sensitive-data redaction |
 | Retention | Startup cleanup and scheduled weekly cleanup in UTC |
-| Testing | Vitest coverage for environment validation and file logging |
+| Testing | Vitest coverage for configuration, SQL column helpers and file logging |
 
 ## Architecture
 
@@ -48,7 +52,7 @@ flowchart TD
 | Service | Business rules |
 | Model | SQL and persistence |
 
-`src/app.ts` configures Express and the shared HTTP middleware. `src/server.ts` composes the current startup dependencies and starts the HTTP server. Infrastructure components are grouped by responsibility under `src/utils`, with their contracts and configuration types under `src/types`.
+`src/app.ts` configures Express and the shared HTTP middleware. `src/server-postgres.ts` composes the PostgreSQL client, transaction helpers and HTTP server, replacing the initial `src/server.ts` entry point. Infrastructure components are grouped by responsibility under `src/utils`, with their contracts and configuration types under `src/types`.
 
 Project conventions are defined in [ai-context.md](ai-context.md).
 
@@ -57,6 +61,7 @@ Project conventions are defined in [ai-context.md](ai-context.md).
 ### Requirements
 
 - Node.js 24 or later
+- An existing PostgreSQL database
 - pnpm 12.8.1, as declared in `package.json`
 
 ### Installation
@@ -78,13 +83,18 @@ The start script loads `.env` when present. All variables below are required; mi
 | Variable | Description |
 | --- | --- |
 | `PORT` | HTTP port, from 1 to 65535 |
+| `HOSTDB` | PostgreSQL host |
+| `PORTDB` | PostgreSQL port, from 1 to 65535 |
+| `USERDB` | PostgreSQL user |
+| `DB` | Existing database name |
+| `PASSDB_FILE` | Path to the file containing the database password |
 | `LOG_LEVEL` | Minimum level to write: `debug`, `info`, `warn` or `error` |
 | `LOG_DIRECTORY` | Directory used to store log files |
 | `LOG_RETENTION_WEEKS` | Number of completed UTC calendar weeks to retain, at least 1 |
 | `LOG_CLEANUP_WEEKDAY` | UTC cleanup weekday, from 0 for Sunday to 6 for Saturday |
 | `LOG_CLEANUP_HOUR` | UTC cleanup hour, from 0 to 23 |
 
-The process must be able to create and write files under `LOG_DIRECTORY`.
+The process must be able to read `PASSDB_FILE` and create and write files under `LOG_DIRECTORY`. Provide a non-empty password file, for example through a mounted secret, and set its path in `.env`. The password itself is read from the file rather than supplied as an environment value. The example database name and file path should be adjusted to your deployment.
 
 ### Building and Running
 
@@ -103,7 +113,20 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, JSON log output, level filtering, file rotation, retention, scheduled cleanup and diagnostic sanitization.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, JSON log output, level filtering, file rotation, retention, scheduled cleanup and diagnostic sanitization. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+
+## PostgreSQL Infrastructure
+
+`PostgresClient` configures the shared pg-promise client from the validated environment and the password loaded through `SECRETS.passDb`. Connections are opened on demand when queries execute. The composition root prepares these transaction entry points for the domain modules:
+
+| Helper | Behavior |
+| --- | --- |
+| `tx` | Runs a callback inside a PostgreSQL transaction |
+| `readSnapshot` | Runs a callback inside a read-only transaction with repeatable-read isolation |
+
+`PostgresDbUtils` creates table-aware `ColumnSet` definitions, qualifies SQL column names with aliases and provides the null/undefined predicate used to omit unset update values. These helpers retain property mappings and PostgreSQL casts when generating SQL.
+
+Database models will be added with their owning domain modules. Configure the external database separately; this infrastructure does not create its schema or tables.
 
 ## Logging
 
@@ -128,14 +151,19 @@ src/
     types/
         config/
         logger/
+        utils/
     utils/
+        connection/
+            postgres/
         logger/
+        postgres-db-utils.ts
     app.ts
-    server.ts
+    server-postgres.ts
 tests/
     config/
     utils/
         logger/
+        postgres-db-utils.test.ts
 ```
 
 ## Design Principles
@@ -153,7 +181,7 @@ Actively developed. The following checklist reflects the modules currently prese
 
 - [x] Express and TypeScript foundation
 - [x] Persistent JSON logging
-- [ ] PostgreSQL infrastructure
+- [x] PostgreSQL infrastructure
 - [ ] Centralized validation and API errors
 - [ ] Resource version tracking
 - [ ] User and role management
