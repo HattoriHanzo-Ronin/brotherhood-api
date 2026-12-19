@@ -30,4 +30,18 @@ describe("UsersSchema", () => {
             .toEqual({ id: USER_ID, username: "Second_User" });
         expect(UsersSchema.getPartialSchema().safeParse({ username: "Second_User" }).success).toBe(false);
     });
+    it.each([USER_ID, USER_ID.toUpperCase()])("rejects linking a user to its own UUID %s", (mainAccountId) => {
+        const result = UsersSchema.getPartialSchema().safeParse({ id: USER_ID, main_account_id: mainAccountId });
+        expect(result.success).toBe(false);
+        if (!result.success) {
+            expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ["main_account_id"] }));
+        }
+    });
+
+    it("distinguishes removing an account link from leaving it unchanged", () => {
+        expect(UsersSchema.getPartialSchema().parse({ id: USER_ID, main_account_id: null }))
+            .toEqual({ id: USER_ID, main_account_id: null });
+        expect(UsersSchema.getPartialSchema().parse({ id: USER_ID })).not.toHaveProperty("main_account_id");
+    });
+
 });

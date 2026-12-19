@@ -45,13 +45,14 @@ type TestTransaction = {
     usersDataVersion: number;
 };
 
-function publicUser({ id, username, active, created_at, updated_at }: TestUser): UserBasicInfo {
-    return { id, username, active, created_at, updated_at };
+function publicUser({ id, username, active, main_account_id, created_at, updated_at }: TestUser, users?: Map<string, TestUser>): UserBasicInfo {
+    const secondary = [...(users?.values() ?? [])].find((user) => user.main_account_id === id);
+    return { id, username, active, main_account_id, secondary_account_id: secondary?.id ?? null, created_at, updated_at };
 }
 
 function storedUser(id: string, user: UserInsert): TestUser {
     const date = new Date();
-    return { ...user, id, created_at: date, updated_at: date };
+    return { ...user, main_account_id: user.main_account_id ?? null, secondary_account_id: null, id, created_at: date, updated_at: date };
 }
 
 export async function createAuthTestApp() {
@@ -89,10 +90,13 @@ export async function createAuthTestApp() {
     }
 
     const usersModel: UsersModel<TestTransaction> = {
-        getAll: vi.fn(async (params) => [...(params?.clientTx ?? state).users.values()].map(publicUser)),
+        getAll: vi.fn(async (params) => {
+            const { users } = params?.clientTx ?? state;
+            return [...users.values()].map((user) => publicUser(user, users));
+        }),
         getById: vi.fn(async ({ id }) => {
             const user = state.users.get(id);
-            return user ? publicUser(user) : null;
+            return user ? publicUser(user, state.users) : null;
         }),
         authenticate: vi.fn(async ({ username, password }) => {
             const user = [...state.users.values()].find((candidate) => candidate.username === username && candidate.password === password);
@@ -104,9 +108,9 @@ export async function createAuthTestApp() {
             const created = storedUser(id, user);
             clientTx.users.set(id, created);
             clientTx.usersDataVersion = state.usersDataVersion + 1;
-            return publicUser(created);
+            return publicUser(created, clientTx.users);
         }),
-        update: vi.fn(async ({ clientTx, id, data: { username, password, active } }) => {
+        update: vi.fn(async ({ clientTx, id, data: { username, password, active, main_account_id } }) => {
             const user = clientTx.users.get(id);
             if (!user) {
                 return null;
@@ -116,11 +120,12 @@ export async function createAuthTestApp() {
                 ...user,
                 username: username ?? user.username,
                 password: password ?? user.password,
-                active: active ?? user.active
+                active: active ?? user.active,
+                main_account_id: main_account_id === undefined ? user.main_account_id : main_account_id
             };
             clientTx.users.set(id, updated);
             clientTx.usersDataVersion = state.usersDataVersion + 1;
-            return publicUser(updated);
+            return publicUser(updated, clientTx.users);
         }),
         delete: vi.fn(async ({ clientTx, id }: DeleteUserParams<TestTransaction>) => {
             const target = clientTx ?? state;

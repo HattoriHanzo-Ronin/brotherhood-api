@@ -23,4 +23,12 @@ describe("PostgresDbUtils", () => {
         expect(PostgresClient.helpers().update({ username: undefined, password: undefined, active: false }, USERS_COLUMNS.update))
             .toBe('update "users" set "active"=false');
     });
+    it("writes null account links explicitly while skipping an omitted link", () => {
+        const { update } = PostgresClient.helpers();
+        expect(update({ main_account_id: null }, USERS_COLUMNS.update))
+            .toBe('update "users" set "main_account_id"=null');
+        expect(update({ username: "Renamed", main_account_id: undefined }, USERS_COLUMNS.update))
+            .toBe('update "users" set "username"=\'Renamed\'');
+    });
+
 });
