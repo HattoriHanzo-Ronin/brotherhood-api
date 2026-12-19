@@ -1,6 +1,7 @@
 const LOG_EVENT = Object.freeze({
     serviceStartFailed: "service.start.failed",
     httpRequestFailed: "http.request.failed",
+    logsWatchFailed: "logs.watch.failed",
     socketFailure: "socket.failure"
 } as const);
 

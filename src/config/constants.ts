@@ -2,9 +2,10 @@ const USER_ROLE = Object.freeze({ admin: "ADMIN", cvz: "CVZ" } as const);
 
 const AUTH_COOKIE = Object.freeze({ access: "access_token", refresh: "refresh_token" } as const);
 
-const SOCKET_ENTITY = Object.freeze({ users: "users" } as const);
+const SOCKET_ENTITY = Object.freeze({ users: "users", logs: "logs" } as const);
 const SOCKET_ROLES = Object.freeze({
-    [SOCKET_ENTITY.users]: USER_ROLE.admin
+    [SOCKET_ENTITY.users]: USER_ROLE.admin,
+    [SOCKET_ENTITY.logs]: USER_ROLE.admin
 });
 
 const SOCKET_DEFAULTS = Object.freeze({
