@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -34,6 +34,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
 | Error Handling | Centralized HTTP error responses with diagnostic causes retained internally |
 | Logging | Persistent JSON records organized by UTC month and date |
+| Image Storage | Shared file-storage contract, atomic replacement and WebP container validation |
 | Log Browsing | Private date listings, filtered pages, conditional ETags and local WebSocket change notices |
 | Diagnostics | Error serialization, cause chains and sensitive-data redaction |
 | Retention | Startup cleanup and scheduled weekly cleanup in UTC |
@@ -108,6 +109,7 @@ The start script loads `.env` when present. Except for `NODE_ENV` and the option
 | `USERDB` | PostgreSQL user |
 | `DB` | Existing database name |
 | `PASSDB_FILE` | Path to the file containing the database password |
+| `IMG_DIR` | Required root directory for entity image storage |
 | `LOG_LEVEL` | Minimum level to write: `debug`, `info`, `warn` or `error` |
 | `LOG_DIRECTORY` | Directory used to store log files |
 | `LOG_RETENTION_WEEKS` | Number of completed UTC calendar weeks to retain, at least 1 |
@@ -133,7 +135,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery and private log browsing. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing and shared image storage. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -309,6 +311,20 @@ To observe changes, subscribe to `{ "entities": ["logs"] }` through the existing
 
 Log browsing and its watcher are local to the API process and its configured filesystem. These log events do not pass through the PostgreSQL notification channel. Deployments with separate log directories need to account for which replica serves the request and subscription.
 
+## Shared Image Storage
+
+`IMG_DIR` configures the image root directory. This module supplies the shared infrastructure; entity image routes and their composition are introduced with town characters and battle cats in subsequent modules.
+
+`ImageStorage` defines get, save and delete operations. `FileImageStorage` receives an entity-specific directory and maximum readable file size. On the first save it creates missing directories recursively, writes a temporary file beside the destination and renames it to replace the previous image. Files use the canonical entity identifier as their name without an extension. Each entity receives its own subdirectory, so identical identifiers remain independent.
+
+Reads return null for missing files and symbolic links, and reject non-regular or oversized stored files. Writes remove their temporary file on failure; if cleanup also fails, both errors are preserved. Deleting a missing image is allowed. The process needs permission to create, read, write and remove files in the configured image directory.
+
+`CharacterImagesSchema` accepts `image/webp` and checks supported WebP container signatures and chunk boundaries, with a maximum of 5 MiB. PNG and JPEG are not supported. These checks identify the container; images are not decoded or transcoded. Upload validation belongs at the schema boundary before storage.
+
+`DefaultCharacterImagesService` delegates storage operations and checks the format when reading. A missing image produces the entity-specific `404` supplied through its dependencies; an invalid stored image raises an unexpected error for diagnosis. The storage component handles bytes independently of entity existence and access permissions, which remain the responsibility of the consuming entity's endpoints and facade.
+
+No image endpoint, database table or new dependency is added by this module. The root path is validated as configuration here; its filesystem directories are created when the consuming storage saves an image.
+
 ## Project Structure
 
 ```text
@@ -335,6 +351,7 @@ src/
     types/
         app/
         auth/
+        character-images/
         config/
         data-versions/
         express/
@@ -356,6 +373,8 @@ src/
             impl/
         token-providers/
             impl/
+        storage/
+            impl/
         socket-subscription-utils.ts
         validate-utils.ts
         zod-utils.ts
@@ -376,6 +395,8 @@ tests/
             postgres/
         logger/
         token-providers/
+        storage/
+            impl/
         postgres-db-utils.test.ts
 ```
 
@@ -404,7 +425,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Authenticated WebSocket sessions
 - [x] Transactional notifications across API replicas
 - [x] Log browsing and real-time subscriptions
-- [ ] Shared WebP image storage
+- [x] Shared WebP image storage
 - [ ] Town characters, gifts and daily interactions
 - [ ] Battle cats and skills
 
