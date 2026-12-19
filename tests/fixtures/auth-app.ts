@@ -9,6 +9,9 @@ import SocketSessionsController from "../../src/controllers/socket-sessions-cont
 import DefaultSocketSessionsService from "../../src/services/impl/default-socket-sessions-service.js";
 import DefaultSocketSessionsFacade from "../../src/facades/impl/default-socket-sessions-facade.js";
 import SocketEventsGateway from "../../src/utils/gateways/impl/socket-events-gateway.js";
+import LogsController from "../../src/controllers/logs-controller.js";
+import DefaultLogsFacade from "../../src/facades/impl/default-logs-facade.js";
+import DefaultLogsService from "../../src/services/impl/default-logs-service.js";
 import AuthController from "../../src/controllers/auth-controller.js";
 import UsersController from "../../src/controllers/users-controller.js";
 import DefaultAuthFacade from "../../src/facades/impl/default-auth-facade.js";
@@ -64,7 +67,8 @@ function storedUser(id: string, user: UserInsert): TestUser {
 
 export async function createAuthTestApp(
     socketSessionsService = new DefaultSocketSessionsService({ ...SOCKET_DEFAULTS, reservedConnections: new Map() }),
-    pingTimeout: number = SOCKET_DEFAULTS.pingTimeout
+    pingTimeout: number = SOCKET_DEFAULTS.pingTimeout,
+    logDirectory = "logs/main-api"
 ) {
     let state: TestTransaction = {
         users: new Map([
@@ -237,7 +241,9 @@ export async function createAuthTestApp(
         refreshTokenProvider,
         tx
     });
+    const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
     const app = createApp({
+        logsController: new LogsController({ logsFacade }),
         authController: new AuthController({ authFacade, secure: true, lifetimes: TOKEN_LIFETIMES }),
         usersController: new UsersController({ usersFacade }),
         socketSessionsController: new SocketSessionsController({ socketSessionsFacade }),
@@ -261,6 +267,7 @@ export async function createAuthTestApp(
     }
 
     function close(): Promise<void> {
+        logsFacade.stopWatching();
         socketSessionsService.closeAll();
         socketGateway.close();
         return new Promise((resolve, reject) => {
