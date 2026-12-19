@@ -14,6 +14,10 @@ import DefaultUsersMapper from "./mappers/impl/default-users-mapper.js";
 import DefaultDataVersionsModel from "./models/impl/postgres/data-versions/default-data-versions-model.js";
 import DefaultDataVersionsService from "./services/impl/default-data-versions-service.js";
 import DefaultDataVersionsFacade from "./facades/impl/default-data-versions-facade.js";
+import DefaultSocketSessionsService from "./services/impl/default-socket-sessions-service.js";
+import DefaultSocketSessionsFacade from "./facades/impl/default-socket-sessions-facade.js";
+import SocketSessionsController from "./controllers/socket-sessions-controller.js";
+import SocketEventsGateway from "./utils/gateways/impl/socket-events-gateway.js";
 import DefaultRefreshTokensModel from "./models/impl/postgres/refresh-tokens/default-refresh-tokens-model.js";
 import DefaultUsersModel from "./models/impl/postgres/users/default-users-model.js";
 import DefaultUserRolesModel from "./models/impl/postgres/user-roles/default-user-roles-model.js";
@@ -27,7 +31,7 @@ import JwtProvider from "./utils/token-providers/impl/jwt-token-provider.js";
 import type { AuthAccessTokenPayload, AuthRefreshTokenPayload, VerifiedAccessToken } from "./types/auth/auth-facade.js";
 
 const { serviceStartFailed } = LOG_EVENT;
-const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn } = ENV;
+const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn, socketSessionLimits, socketPingTimeout } = ENV;
 const { passDb, jwtSecret, refreshJwtSecret } = SECRETS;
 const lifetimes = { access: jwtAccessTokenExpiresIn, refresh: jwtRefreshTokenExpiresIn };
 const logger = Logger.getLogger({ name: "server" });
@@ -36,6 +40,8 @@ const db = PostgresClient.create({ dbHost, dbPort, dbUser, dbName, passDb });
 const dataVersionsFacade = new DefaultDataVersionsFacade({
     dataVersionsService: new DefaultDataVersionsService({ dataVersionsModel: new DefaultDataVersionsModel() })
 });
+const socketSessionsService = new DefaultSocketSessionsService(socketSessionLimits);
+const socketSessionsFacade = new DefaultSocketSessionsFacade({ socketSessionsService });
 const { TransactionMode, isolationLevel } = pgPromise.txMode;
 const SNAPSHOT_MODE = new TransactionMode({ tiLevel: isolationLevel.repeatableRead, readOnly: true });
 const readSnapshot = <Result>(callback: (clientTx: ITask<unknown>) => Promise<Result>) => db.tx({ mode: SNAPSHOT_MODE }, callback);
@@ -72,12 +78,17 @@ const authFacade = new DefaultAuthFacade({
 });
 const app = createApp({
     authController: new AuthController({ authFacade, secure: secureCookies, lifetimes }),
+    socketSessionsController: new SocketSessionsController({ socketSessionsFacade }),
     usersController: new UsersController({ usersFacade }),
     accessTokenProvider,
     appOrigin
 });
 
 const server = createServer(app);
+const socketGateway = new SocketEventsGateway({
+    socketSessionsFacade, accessTokenProvider, appOrigin, pingTimeout: socketPingTimeout
+});
+socketGateway.attach({ server });
 server.once("error", (error) => {
     logger.error({ event: serviceStartFailed, message: "API failed to start", context: `Port: ${port}`, error });
     process.exitCode = 1;
