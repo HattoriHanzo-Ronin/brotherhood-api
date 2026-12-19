@@ -25,6 +25,7 @@ import DefaultRefreshTokensService from "./services/impl/default-refresh-tokens-
 import DefaultUserRolesService from "./services/impl/default-user-roles-service.js";
 import DefaultUsersService from "./services/impl/default-users-service.js";
 import PostgresClient from "./utils/connection/postgres/postgres-client.js";
+import PostgresSocketNotifications from "./utils/connection/postgres/postgres-socket-notifications.js";
 import PostgresErrors from "./utils/error/postgres/postgres-errors.js";
 import Logger from "./utils/logger/logger.js";
 import JwtProvider from "./utils/token-providers/impl/jwt-token-provider.js";
@@ -42,6 +43,9 @@ const dataVersionsFacade = new DefaultDataVersionsFacade({
 });
 const socketSessionsService = new DefaultSocketSessionsService(socketSessionLimits);
 const socketSessionsFacade = new DefaultSocketSessionsFacade({ socketSessionsService });
+const socketNotificationsPublisher = new PostgresSocketNotifications({
+    db, socketSessionsFacade, secret: jwtSecret, onListening: () => socketSessionsService.closeAll()
+});
 const { TransactionMode, isolationLevel } = pgPromise.txMode;
 const SNAPSHOT_MODE = new TransactionMode({ tiLevel: isolationLevel.repeatableRead, readOnly: true });
 const readSnapshot = <Result>(callback: (clientTx: ITask<unknown>) => Promise<Result>) => db.tx({ mode: SNAPSHOT_MODE }, callback);
@@ -54,6 +58,7 @@ const usersFacade = new DefaultUsersFacade<ITask<unknown>>({
     usersMapper: DefaultUsersMapper,
     userRolesFacade,
     dataVersionsFacade,
+    socketNotificationsPublisher,
     readSnapshot,
     tx
 });
@@ -92,5 +97,9 @@ socketGateway.attach({ server });
 server.once("error", (error) => {
     logger.error({ event: serviceStartFailed, message: "API failed to start", context: `Port: ${port}`, error });
     process.exitCode = 1;
+});
+server.once("listening", () => socketNotificationsPublisher.start());
+server.once("close", () => {
+    void socketNotificationsPublisher.close();
 });
 server.listen(port);

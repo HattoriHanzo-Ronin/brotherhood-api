@@ -86,7 +86,8 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
                 scope: userScope
             });
             const createdUser = this.dependencies.usersMapper.userToDomain({ source: result, acl });
-
+            const versions = await this.dependencies.dataVersionsFacade.getChanged({ clientTx });
+            await this.dependencies.socketNotificationsPublisher.publish({ clientTx, event: { versions } });
             return this.filterAcl({ authUser, source: createdUser });
         });
     }
@@ -217,6 +218,8 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
                 }
             }
 
+            const versions = await this.dependencies.dataVersionsFacade.getChanged({ clientTx });
+            await this.dependencies.socketNotificationsPublisher.publish({ clientTx, event: { versions } });
             return response;
         });
     }
@@ -231,6 +234,10 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
         await this.getById({ authUser, id });
         return this.dependencies.tx(async (clientTx) => {
             const result = await this.dependencies.usersService.delete({ id, clientTx });
+            if (result !== null) {
+                const versions = await this.dependencies.dataVersionsFacade.getChanged({ clientTx });
+                await this.dependencies.socketNotificationsPublisher.publish({ clientTx, event: { versions } });
+            }
 
             return result ?? { id };
         });
