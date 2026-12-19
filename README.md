@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking and persistent JSON logging. Real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -27,6 +27,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Authentication | HttpOnly access and refresh cookies, transactional refresh rotation and logout |
 | Users and Roles | HTTP administration and self-service endpoints with ADMIN/CVZ roles, scopes and transactional role writes |
 | Account Linking | Optional primary-account UUIDs and reverse secondary-account identifiers |
+| WebSocket Sessions | Owned sessions, authorized subscriptions, connection limits and heartbeat |
 | Resource Versions | Transaction-bound version reads and change detection for the users resource |
 | Secrets | Database password and separate JWT signing secrets loaded from files and cached in memory |
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
@@ -84,7 +85,7 @@ Copy the configuration example and adjust its values:
 cp .env.example .env
 ```
 
-The start script loads `.env` when present. Except for `NODE_ENV`, all variables below are required; missing or invalid values prevent startup. The values in `.env.example` are examples rather than application defaults.
+The start script loads `.env` when present. Except for `NODE_ENV` and the optional socket settings, all variables below are required; missing or invalid values prevent startup. The values in `.env.example` are examples rather than application defaults.
 
 | Variable | Description |
 | --- | --- |
@@ -95,6 +96,11 @@ The start script loads `.env` when present. Except for `NODE_ENV`, all variables
 | `REFRESH_JWT_SECRET_FILE` | File containing the refresh-token signing secret, at least 32 bytes |
 | `JWT_ACCESS_TOKEN_EXPIRES_IN` | Access JWT and cookie lifetime with a unit, such as `15min` |
 | `JWT_REFRESH_TOKEN_EXPIRES_IN` | Refresh JWT and cookie lifetime with a unit, such as `7d` |
+| `SOCKET_MAX_CONNECTIONS` | Optional total session limit per process; default `300` |
+| `SOCKET_MAX_CONNECTIONS_PER_USER` | Optional session limit per user; default `3` |
+| `SOCKET_SESSION_INACTIVITY_TIMEOUT` | Optional inactivity timeout in milliseconds; default `900000` |
+| `SOCKET_PING_TIMEOUT` | Optional pong wait in milliseconds, from 1 to 30000; default `5000` |
+| `SOCKET_RESERVED_CONNECTIONS` | Optional comma-separated `user-id:count` reservations; empty by default |
 | `HOSTDB` | PostgreSQL host |
 | `PORTDB` | PostgreSQL port, from 1 to 65535 |
 | `USERDB` | PostgreSQL user |
@@ -125,7 +131,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints and account linking. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking and the WebSocket session lifecycle. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -198,6 +204,26 @@ Usernames preserve their case and accept 3–30 letters, digits, hyphens or unde
 An administrator with `ADMIN` scope must supply roles when creating an account. Scopes belong to accounts with the `ADMIN` role. User creation and role writes share a transaction; replacing roles deletes and reinserts assignments through the supplied transaction. Listing reads the version, users and roles in one read-only snapshot, then filters results according to the caller's scope.
 
 The external database must provide `users`, `user_roles` and the `user_role_enum` PostgreSQL type with `ADMIN` and `CVZ` values, along with the `users` row in `data_versions`. Database-side password storage and updates remain the responsibility of the existing schema; password checks use PostgreSQL `crypt`. Username uniqueness violations map to `409 USER_USERNAME_ALREADY_EXISTS`. No database schema is created by the API.
+
+## WebSocket Sessions
+
+| Method and route | Behavior |
+| --- | --- |
+| `POST /socket-sessions` | Creates an owned pending session and returns `201` with `{ id, expiresAt }` |
+| `POST /socket-sessions/:id/refresh` | Refreshes an owned subscribed session using the current access cookie and returns `{ id, expiresAt }` |
+| `DELETE /socket-sessions/:id` | Closes an owned session and returns `204` |
+
+These routes require the access cookie and the configured origin check. An authenticated user can create a session, but subscription permissions are checked separately: the currently supported entity is `users`, which requires the `ADMIN` role.
+
+Connect to `/events/<session-id>` using `ws` or `wss` according to the deployment. The WebSocket handshake requires the access cookie and an `Origin` matching `APP_ORIGIN`. Send one text message such as `{ "entities": ["users"] }`; the server acknowledges with `{ "subscribed": ["users"] }`. Invalid subscriptions produce an error message and close the connection. The maximum WebSocket payload is 4096 bytes. Entity-version notifications have the shape `{ "entity": "users", "version": "42" }`.
+
+Pending sessions must subscribe within 30 seconds. Once subscribed, expiry is the earlier of the access token expiration and the inactivity timeout. Successful notification delivery and HTTP session refresh update that deadline. Refreshing a pending session does not extend its subscription window. Renew the access cookie through `/auth/refresh` and then refresh the socket session to extend its access deadline and recheck subscription permissions.
+
+A session belongs to its creator and accepts one connection. Pending sessions count against capacity; slots are released after removal and, for connected sessions, after the socket closes. Reservations preserve capacity for configured user identifiers, within the per-user and global limits. Sessions are held in memory per API process; session creation, refresh and WebSocket upgrade must reach the same process.
+
+The gateway sends a ping every 30 seconds and terminates connections that do not answer within `SOCKET_PING_TIMEOUT`. Disconnects and expiry remove the session. Unexpected gateway and delivery failures produce diagnostic logs without routine connection monitoring.
+
+This module provides the transport and notification delivery. Publishing committed database changes and delivery across API replicas are introduced in the next module; user writes do not publish WebSocket events yet.
 
 ## Account Linking
 
@@ -280,6 +306,7 @@ src/
         express/
         logger/
         refresh-tokens/
+        socket-sessions/
         user-roles/
         users/
         utils/
@@ -289,8 +316,11 @@ src/
         error/
             postgres/
         logger/
+        gateways/
+            impl/
         token-providers/
             impl/
+        socket-subscription-utils.ts
         validate-utils.ts
         zod-utils.ts
         postgres-db-utils.ts
@@ -333,7 +363,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Cookie-based authentication and refresh tokens
 - [x] User administration endpoints
 - [x] Primary and secondary account linking
-- [ ] Authenticated WebSocket sessions
+- [x] Authenticated WebSocket sessions
 - [ ] Transactional notifications across API replicas
 - [ ] Log browsing and real-time subscriptions
 - [ ] Shared WebP image storage
