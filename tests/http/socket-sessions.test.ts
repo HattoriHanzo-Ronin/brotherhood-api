@@ -85,6 +85,31 @@ describe("Socket sessions HTTP", () => {
         expect((await app.request(`/socket-sessions/${id}/refresh`, { method: "POST", headers: { Cookie: cookie } })).status).toBe(404);
     });
 
+    it("authenticates via cookie and publishes the committed users version", async () => {
+        expect((await app.request("/socket-sessions", { method: "POST" })).status).toBe(401);
+        const cookie = await login("admin");
+        const id = await createSession(cookie);
+        const socket = new WebSocket(`${app.socketUrl}/events/${id}`, { origin: APP_ORIGIN, headers: { Cookie: cookie } });
+        await once(socket, "open");
+        const acknowledged = once(socket, "message");
+        socket.send(JSON.stringify({ entities: ["users"] }));
+        expect(JSON.parse((await acknowledged)[0].toString())).toEqual({ subscribed: ["users"] });
+
+        const refresh = await app.request(`/socket-sessions/${id}/refresh`, { method: "POST", headers: { Cookie: cookie } });
+        expect(refresh.status).toBe(200);
+        const updated = once(socket, "message");
+        const created = await app.request("/users", {
+            method: "POST", ...json({ username: "new-cvz", password: PASSWORD, active: true, roles: ["CVZ"] }, cookie)
+        });
+        expect(created.status).toBe(201);
+        const users = await app.request("/users", { headers: { Cookie: cookie } });
+        expect(JSON.parse((await updated)[0].toString())).toEqual({ entity: "users", version: users.headers.get("Data-Version") });
+
+        const closed = once(socket, "close");
+        expect((await app.request(`/socket-sessions/${id}`, { method: "DELETE", headers: { Cookie: cookie } })).status).toBe(204);
+        await closed;
+    });
+
     it("counts pending sessions against the per-account limit and frees their slots when closed", async () => {
         const cookie = await login("admin");
         const id = await createSession(cookie);
