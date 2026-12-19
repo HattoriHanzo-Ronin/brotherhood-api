@@ -1,5 +1,8 @@
 const API_ERROR = Object.freeze({
     routeNotFound: "ROUTE_NOT_FOUND",
+    methodNotAllowed: "METHOD_NOT_ALLOWED",
+    logsNotFound: "LOGS_NOT_FOUND",
+    logsReadFailed: "LOGS_READ_FAILED",
     originNotAllowed: "ORIGIN_NOT_ALLOWED",
     payloadTooLarge: "PAYLOAD_TOO_LARGE",
     internalError: "INTERNAL_ERROR",

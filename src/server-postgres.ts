@@ -5,8 +5,10 @@ import ENV from "./config/environment.js";
 import LOG_EVENT from "./config/log-events.js";
 import SECRETS from "./config/secrets.js";
 import AuthController from "./controllers/auth-controller.js";
+import LogsController from "./controllers/logs-controller.js";
 import UsersController from "./controllers/users-controller.js";
 import DefaultAuthFacade from "./facades/impl/default-auth-facade.js";
+import DefaultLogsFacade from "./facades/impl/default-logs-facade.js";
 import DefaultUserRolesFacade from "./facades/impl/default-user-roles-facade.js";
 import DefaultUsersFacade from "./facades/impl/default-users-facade.js";
 import DefaultUserRolesMapper from "./mappers/impl/default-user-roles-mapper.js";
@@ -21,6 +23,7 @@ import SocketEventsGateway from "./utils/gateways/impl/socket-events-gateway.js"
 import DefaultRefreshTokensModel from "./models/impl/postgres/refresh-tokens/default-refresh-tokens-model.js";
 import DefaultUsersModel from "./models/impl/postgres/users/default-users-model.js";
 import DefaultUserRolesModel from "./models/impl/postgres/user-roles/default-user-roles-model.js";
+import DefaultLogsService from "./services/impl/default-logs-service.js";
 import DefaultRefreshTokensService from "./services/impl/default-refresh-tokens-service.js";
 import DefaultUserRolesService from "./services/impl/default-user-roles-service.js";
 import DefaultUsersService from "./services/impl/default-users-service.js";
@@ -32,7 +35,7 @@ import JwtProvider from "./utils/token-providers/impl/jwt-token-provider.js";
 import type { AuthAccessTokenPayload, AuthRefreshTokenPayload, VerifiedAccessToken } from "./types/auth/auth-facade.js";
 
 const { serviceStartFailed } = LOG_EVENT;
-const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn, socketSessionLimits, socketPingTimeout } = ENV;
+const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn, socketSessionLimits, socketPingTimeout, logDirectory } = ENV;
 const { passDb, jwtSecret, refreshJwtSecret } = SECRETS;
 const lifetimes = { access: jwtAccessTokenExpiresIn, refresh: jwtRefreshTokenExpiresIn };
 const logger = Logger.getLogger({ name: "server" });
@@ -81,7 +84,9 @@ const authFacade = new DefaultAuthFacade({
     refreshTokenProvider,
     tx
 });
+const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
 const app = createApp({
+    logsController: new LogsController({ logsFacade }),
     authController: new AuthController({ authFacade, secure: secureCookies, lifetimes }),
     socketSessionsController: new SocketSessionsController({ socketSessionsFacade }),
     usersController: new UsersController({ usersFacade }),
@@ -100,6 +105,7 @@ server.once("error", (error) => {
 });
 server.once("listening", () => socketNotificationsPublisher.start());
 server.once("close", () => {
+    logsFacade.stopWatching();
     void socketNotificationsPublisher.close();
 });
 server.listen(port);
