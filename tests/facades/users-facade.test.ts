@@ -45,6 +45,7 @@ function createFacade(): { facade: DefaultUsersFacade<typeof CLIENT_TX>; depende
             getById: vi.fn(async () => ({ version: "9223372036854775807" })),
             getChanged: vi.fn(async () => ({}))
         },
+        socketNotificationsPublisher: { publish: vi.fn(async () => {}) },
         readSnapshot: vi.fn(async (callback) => callback(CLIENT_TX)),
         tx: vi.fn(async (callback) => callback(CLIENT_TX))
     };
@@ -103,6 +104,7 @@ describe("DefaultUsersFacade", () => {
         expect(dependencies.userRolesFacade.createMany).toHaveBeenCalledWith({
             clientTx: CLIENT_TX, userId: USER.id, roles: ["CVZ"], scope: undefined
         });
+        expect(dependencies.socketNotificationsPublisher.publish).not.toHaveBeenCalled();
     });
 
     it("rejects changing another account for a non-administrator", async () => {
@@ -121,4 +123,42 @@ describe("DefaultUsersFacade", () => {
         expect(dependencies.usersService.update).not.toHaveBeenCalled();
         expect(dependencies.tx).not.toHaveBeenCalled();
     });
+    it.each(["create", "update", "delete"] as const)("queues the changed version inside the %s transaction", async (operation) => {
+        const { facade, dependencies } = createFacade();
+        const versions = { users: "9223372036854775807" };
+        vi.mocked(dependencies.dataVersionsFacade.getChanged).mockResolvedValueOnce(versions);
+        switch (operation) {
+            case "create":
+                await facade.create({ authUser: ADMIN, user: { username: USER.username, password: "Abcd1234", active: true, roles: ["CVZ"] } });
+                break;
+            case "update":
+                await facade.update({ authUser: ADMIN, data: { id: USER.id, username: "Renamed" } });
+                break;
+            case "delete":
+                await facade.delete({ authUser: ADMIN, id: USER.id });
+                break;
+        }
+
+        expect(dependencies.dataVersionsFacade.getChanged).toHaveBeenCalledWith({ clientTx: CLIENT_TX });
+        expect(dependencies.socketNotificationsPublisher.publish).toHaveBeenCalledWith({ clientTx: CLIENT_TX, event: { versions } });
+        expect(dependencies.dataVersionsFacade.getChanged).toHaveBeenCalledBefore(vi.mocked(dependencies.socketNotificationsPublisher.publish));
+    });
+
+    it("propagates publication failures out of the write transaction", async () => {
+        const { facade, dependencies } = createFacade();
+        const failure = new Error("Notification publication failed");
+        vi.mocked(dependencies.socketNotificationsPublisher.publish).mockRejectedValueOnce(failure);
+        await expect(facade.create({
+            authUser: ADMIN, user: { username: USER.username, password: "Abcd1234", active: true, roles: ["CVZ"] }
+        })).rejects.toBe(failure);
+    });
+
+    it("does not queue a delete notification when persistence returns no deleted row", async () => {
+        const { facade, dependencies } = createFacade();
+        vi.mocked(dependencies.usersService.delete).mockResolvedValueOnce(null);
+        await expect(facade.delete({ authUser: ADMIN, id: USER.id })).resolves.toEqual({ id: USER.id });
+        expect(dependencies.dataVersionsFacade.getChanged).not.toHaveBeenCalled();
+        expect(dependencies.socketNotificationsPublisher.publish).not.toHaveBeenCalled();
+    });
+
 });

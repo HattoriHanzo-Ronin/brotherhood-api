@@ -1,3 +1,4 @@
+import type { SocketNotificationEvent } from "../../src/types/socket-sessions/socket-notifications-publisher.js";
 import { SOCKET_DEFAULTS } from "../../src/config/constants.js";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -48,6 +49,7 @@ type TestTransaction = {
     roles: UserRole[];
     sessions: Map<string, string>;
     usersDataVersion: number;
+    notifications: SocketNotificationEvent[];
 };
 
 function publicUser({ id, username, active, main_account_id, created_at, updated_at }: TestUser, users?: Map<string, TestUser>): UserBasicInfo {
@@ -76,7 +78,8 @@ export async function createAuthTestApp(
             { user_id: CVZ_ID, role: "CVZ", scope: null }
         ],
         sessions: new Map(),
-        usersDataVersion: 1
+        usersDataVersion: 1,
+        notifications: []
     };
     let pendingTransaction = Promise.resolve();
 
@@ -86,10 +89,14 @@ export async function createAuthTestApp(
                 users: new Map(state.users),
                 roles: [...state.roles],
                 sessions: new Map(state.sessions),
-                usersDataVersion: state.usersDataVersion
+                usersDataVersion: state.usersDataVersion,
+                notifications: []
             };
             const result = await callback(clientTx);
             state = clientTx;
+            for (const event of clientTx.notifications) {
+                socketSessionsFacade.notifyVersions(event);
+            }
 
             return result;
         });
@@ -196,6 +203,11 @@ export async function createAuthTestApp(
         usersService,
         usersMapper: DefaultUsersMapper,
         userRolesFacade,
+        socketNotificationsPublisher: {
+            async publish({ clientTx, event }) {
+                clientTx.notifications.push(event);
+            }
+        },
         dataVersionsFacade: {
             getById: vi.fn(async ({ id, clientTx }) => {
                 if (id !== "users") {
