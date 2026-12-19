@@ -10,7 +10,17 @@ export default class DefaultUsersMapper {
 
     static userToDomain(params: UserIdentityMapperParams): MappedUserIdentity;
     static userToDomain({ source, acl }: UserMapperParams | UserIdentityMapperParams) {
-        return { ...source, ...acl, roles: acl?.roles ?? [] };
+        const user = "main_account_id" in source ? DefaultUsersMapper.userInfoToDomain({ source }) : source;
+        return { ...user, ...acl, roles: acl?.roles ?? [] };
+    }
+
+    static userInfoToDomain({ source }: UserMapperParams) {
+        const { main_account_id, secondary_account_id, ...user } = source;
+        return {
+            ...user,
+            ...(main_account_id ? { main_account_id } : {}),
+            ...(secondary_account_id ? { secondary_account_id } : {})
+        };
     }
 
     static usersToDomain({ users, aclByUser }: UsersMapperParams) {

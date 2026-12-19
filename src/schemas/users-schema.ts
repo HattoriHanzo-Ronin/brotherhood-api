@@ -44,6 +44,7 @@ export default class UsersSchema {
         password: UsersSchema.PASSWORD_SCHEMA,
         roles: UsersSchema.ROLES_ARRAY_SCHEMA,
         scope: UsersSchema.ROLES_ARRAY_SCHEMA,
+        main_account_id: idSchema.shape.id.nullable().optional(),
         active: z.boolean(typeRequired)
     });
 
@@ -74,7 +75,14 @@ export default class UsersSchema {
      */
     static getPartialSchema(): UserUpdateSchema {
         const updateSchema = ZodUtils.useRequiredProperties(UsersSchema.USERS_SCHEMA.partial(), idSchema.shape);
-        return ZodUtils.withSuperRefine(updateSchema, UsersSchema.cases);
+        return ZodUtils.withSuperRefine(updateSchema, (data, ctx) => {
+            UsersSchema.cases(data, ctx);
+            ZodUtils.handleValidationIssues([{
+                condition: data.main_account_id?.toLowerCase() === data.id.toLowerCase(),
+                path: ["main_account_id"],
+                message: "La cuenta principal debe ser otro usuario"
+            }], ctx);
+        });
     }
 
     /**

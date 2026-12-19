@@ -13,14 +13,17 @@ const { basicInfo, authentication, insert, update } = USERS_COLUMNS;
  * @author HattoriHanzo-Ronin
  */
 export default class DefaultUsersModel implements UsersModel<ITask<unknown>> {
+    private static readonly USER_INFO_COLUMNS = `${basicInfo.names},
+        (select secondary.id from users as secondary where secondary.main_account_id = users.id) as secondary_account_id`;
+
     constructor(private readonly db: IDatabase<unknown>) {}
 
     getAll(params?: GetAllUsersParams<ITask<unknown>>) {
-        return (params?.clientTx ?? this.db).any<UserBasicInfo>(`select ${basicInfo.names} from users`);
+        return (params?.clientTx ?? this.db).any<UserBasicInfo>(`select ${DefaultUsersModel.USER_INFO_COLUMNS} from users`);
     }
 
     getById({ id }: UserId) {
-        return this.db.oneOrNone<UserBasicInfo>(`select ${basicInfo.names} from users where id = $1`, [
+        return this.db.oneOrNone<UserBasicInfo>(`select ${DefaultUsersModel.USER_INFO_COLUMNS} from users where id = $1`, [
             id
         ]);
     }
@@ -42,14 +45,14 @@ export default class DefaultUsersModel implements UsersModel<ITask<unknown>> {
 
     insert({ clientTx, user }: InsertUserParams<ITask<unknown>>) {
         return clientTx.one<UserBasicInfo>(
-            PostgresClient.helpers().insert(user, insert) + ` returning ${basicInfo.names}`
+            PostgresClient.helpers().insert(user, insert) + ` returning ${DefaultUsersModel.USER_INFO_COLUMNS}`
         );
     }
 
     update({ clientTx, id, data }: UpdateUserParams<ITask<unknown>>) {
         return clientTx.oneOrNone<UserBasicInfo>(
             PostgresClient.helpers().update(data, update) + pgPromise.as.format(" where id = $1", [id]) +
-                ` returning ${basicInfo.names}`
+                ` returning ${DefaultUsersModel.USER_INFO_COLUMNS}`
         );
     }
 

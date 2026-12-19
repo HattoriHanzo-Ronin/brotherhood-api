@@ -2,7 +2,7 @@ import { DatabaseError } from "pg-protocol";
 import API_ERROR from "../../../config/errors.js";
 import ApiError from "../api-error.js";
 
-const { userUsernameAlreadyExists, refreshTokenUserNotFound, invalidToken } = API_ERROR;
+const { userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken } = API_ERROR;
 
 /**
  * Translates PostgreSQL constraint errors
@@ -24,8 +24,22 @@ export default class PostgresErrors {
             return;
         }
 
-        const { code } = error;
+        const { code, constraint } = error;
         ApiError.handle([
+            {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "users_main_account_id_fkey",
+                message: "La cuenta principal no existe",
+                status: 404,
+                apiError: userMainAccountNotFound,
+                cause: error
+            },
+            {
+                condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "users_main_account_id_key",
+                message: "La cuenta principal ya tiene una cuenta secundaria",
+                status: 409,
+                apiError: userAccountLinkConflict,
+                cause: error
+            },
             {
                 condition: code === PostgresErrors.UNIQUE_VIOLATION,
                 message: "El nombre de usuario ya está en uso",

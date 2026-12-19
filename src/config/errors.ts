@@ -5,6 +5,8 @@ const API_ERROR = Object.freeze({
     internalError: "INTERNAL_ERROR",
     validationFailed: "VALIDATION_FAILED",
     aclPermissionDenied: "ACL_PERMISSION_DENIED",
+    userAccountLinkConflict: "USER_ACCOUNT_LINK_CONFLICT",
+    userMainAccountNotFound: "USER_MAIN_ACCOUNT_NOT_FOUND",
     userUsernameAlreadyExists: "USER_USERNAME_ALREADY_EXISTS",
     userNotFound: "USER_NOT_FOUND",
     userInvalidCredentials: "USER_INVALID_CREDENTIALS",
