@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -34,6 +34,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
 | Error Handling | Centralized HTTP error responses with diagnostic causes retained internally |
 | Logging | Persistent JSON records organized by UTC month and date |
+| Log Browsing | Private date listings, filtered pages, conditional ETags and local WebSocket change notices |
 | Diagnostics | Error serialization, cause chains and sensitive-data redaction |
 | Retention | Startup cleanup and scheduled weekly cleanup in UTC |
 | Testing | Vitest coverage for configuration, SQL helpers, resource versions, HTTP validation and file logging |
@@ -132,7 +133,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking and the WebSocket session lifecycle and PostgreSQL notification delivery. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery and private log browsing. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -288,6 +289,26 @@ Context fields can be separated by newline characters within the JSON value. Eac
 
 Cleanup runs when the logger is initialized and then weekly at the configured UTC weekday and hour. Files older than the retention cutoff are removed; unrelated files are preserved.
 
+## Private Log Browsing
+
+`GET /logs` requires both the `ADMIN` role and `ADMIN` scope. Authentication and the role check apply on the route; the facade checks scope. Other methods on `/logs`, including `HEAD`, return `405` with `Allow: GET` after the same access checks. Unknown subroutes return `404`.
+
+| Request | Result |
+| --- | --- |
+| `GET /logs` | Available UTC dates, newest first, as a JSON array |
+| `GET /logs?date=2026-12-11` | First page: `{ records, nextPage, totalPages }` |
+| `GET /logs?date=2026-12-11&page=2&level=error` | Page 2 filtered by level |
+
+The optional `service` query accepts only `main-api`. Date uses `YYYY-MM-DD`; page starts at 1. Supported levels are `debug`, `info`, `warn` and `error`. Page and level require a date. Pages contain at most 10 records, ordered by descending timestamp with later file lines first for equal timestamps. `nextPage` is null when no further page exists.
+
+Responses include `Data-Version`, representing the available log files and their metadata. Log pages also include a quoted `ETag` specific to the file, page and level. Repeating the same page with its ETag in `If-None-Match` returns `304` without a body when unchanged. The endpoint sends `Cache-Control: no-store` and `Cross-Origin-Resource-Policy: same-origin`.
+
+Files are read from `LOG_DIRECTORY` using the existing monthly layout. Missing directories produce an empty date list; unavailable requested files produce `404 LOGS_NOT_FOUND`. Invalid queries produce `400 VALIDATION_FAILED`. Malformed records and unexpected read failures produce `500 LOGS_READ_FAILED` with diagnostic causes retained internally. The reader does not follow symbolic links to requested log files.
+
+To observe changes, subscribe to `{ "entities": ["logs"] }` through the existing WebSocket session. This subscription also requires role and scope `ADMIN`. After the first authorized log read, the facade checks local file metadata every five seconds and emits `{ "entity": "logs", "service": "main-api", "version": "..." }` when it changes. The event signals that the client should refresh its listing or page; it does not contain log records. Repeated watcher failures are logged once until a successful check resets the failure state.
+
+Log browsing and its watcher are local to the API process and its configured filesystem. These log events do not pass through the PostgreSQL notification channel. Deployments with separate log directories need to account for which replica serves the request and subscription.
+
 ## Project Structure
 
 ```text
@@ -318,6 +339,7 @@ src/
         data-versions/
         express/
         logger/
+        log-records/
         refresh-tokens/
         socket-sessions/
         user-roles/
@@ -381,7 +403,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Primary and secondary account linking
 - [x] Authenticated WebSocket sessions
 - [x] Transactional notifications across API replicas
-- [ ] Log browsing and real-time subscriptions
+- [x] Log browsing and real-time subscriptions
 - [ ] Shared WebP image storage
 - [ ] Town characters, gifts and daily interactions
 - [ ] Battle cats and skills
