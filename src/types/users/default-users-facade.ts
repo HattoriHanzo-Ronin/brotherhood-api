@@ -4,7 +4,7 @@ import type UserRolesFacade from "../../facades/user-roles-facade.js";
 import type DataVersionsFacade from "../../facades/data-versions-facade.js";
 import type { AuthUserParams } from "../auth/auth-facade.js";
 import type { Role } from "../user-roles/user-roles-model.js";
-import type { UserBasicInfo } from "./users-model.js";
+import type { UserDomainInfo } from "./users-mapper.js";
 import type { UserAcl } from "../user-roles/user-roles-mapper.js";
 
 export type UsersFacadeDependencies<Transaction> = {
@@ -17,5 +17,5 @@ export type UsersFacadeDependencies<Transaction> = {
 };
 
 export type AllowedManageParams = AuthUserParams & { userRoles: Role[] };
-export type FilterAclParams = Partial<AuthUserParams> & { source: UserBasicInfo & Partial<UserAcl> };
+export type FilterAclParams = Partial<AuthUserParams> & { source: UserDomainInfo & Partial<UserAcl> };
 export type ForbiddenParams = { condition: unknown };

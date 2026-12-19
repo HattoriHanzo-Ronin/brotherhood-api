@@ -73,6 +73,10 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
             userRoles = authScope;
         }
 
+        if (newUser.main_account_id) {
+            await this.getById({ authUser, id: newUser.main_account_id });
+        }
+
         return this.dependencies.tx(async (clientTx) => {
             const result = await this.dependencies.usersService.create({ clientTx, user: newUser });
             const acl = await this.dependencies.userRolesFacade.createMany({
@@ -117,6 +121,7 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
                             updatedUserRoles ||
                             updatedUserScope ||
                             updatesActive ||
+                            newData.main_account_id !== undefined ||
                             !isSelf ||
                             (password && !changePassword)
                     });
@@ -168,6 +173,10 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
                 }
             }
         ]);
+        if (newData.main_account_id) {
+            await this.getById({ authUser, id: newData.main_account_id });
+        }
+
         return this.dependencies.tx(async (clientTx) => {
             const onlyUpdateAcl = Object.keys(newData).length === 0 && superAdmin;
             const result = onlyUpdateAcl
@@ -177,14 +186,15 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
                 throw new ApiError({ message: "El usuario no existe", status: 404, apiError: userNotFound });
             }
 
-            let response: UpdatedUserResponse = result;
+            const basicResult = this.dependencies.usersMapper.userInfoToDomain({ source: result });
+            let response: UpdatedUserResponse = basicResult;
             if (!isAdmin) {
                 const { username } = result;
                 response = { username };
             }
 
             if (isAdmin && superAdmin) {
-                response = { ...result, roles: userRoles, scope: userScope };
+                response = { ...basicResult, roles: userRoles, scope: userScope };
                 const isUpdatedRoles =
                     updatedUserRoles &&
                     (updatedUserRoles.length !== userRoles.length ||

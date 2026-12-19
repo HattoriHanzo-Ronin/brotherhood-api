@@ -3,15 +3,16 @@ export type User = {
     username: string;
     password: string;
     active: boolean;
+    main_account_id: string | null;
     created_at: Date;
     updated_at: Date;
 };
 
-export type UserBasicInfo = Omit<User, "password">;
+export type UserBasicInfo = Omit<User, "password"> & { secondary_account_id: string | null };
 
 export type UserAuthentication = Pick<User, "id" | "username" | "active">;
 
-export type UserInsert = Pick<User, "username" | "password" | "active">;
+export type UserInsert = Pick<User, "username" | "password" | "active"> & Partial<Pick<User, "main_account_id">>;
 
 export type UserUpdate = Partial<UserInsert>;
 

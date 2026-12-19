@@ -1,4 +1,4 @@
-import type { MappedUser, MappedUserIdentity, UserIdentityMapperParams, UserMapperParams, UsersMapperParams } from "../types/users/users-mapper.js";
+import type { MappedUser, MappedUserIdentity, UserDomainInfo, UserIdentityMapperParams, UserMapperParams, UsersMapperParams } from "../types/users/users-mapper.js";
 
 export default interface UsersMapper {
     /**
@@ -10,6 +10,14 @@ export default interface UsersMapper {
      */
     userToDomain(params: UserMapperParams): MappedUser;
     userToDomain(params: UserIdentityMapperParams): MappedUserIdentity;
+
+    /**
+     * Maps user data while omitting absent account links
+     *
+     * @param params.source Persisted user data
+     * @returns User data with optional account links
+     */
+    userInfoToDomain(params: UserMapperParams): UserDomainInfo;
 
     /**
      * Maps multiple persisted users to domain representations
