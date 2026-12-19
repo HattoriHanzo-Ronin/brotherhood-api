@@ -5,12 +5,14 @@ import DefaultUsersMapper from "../../src/mappers/impl/default-users-mapper.js";
 import type { VerifiedAccessToken } from "../../src/types/auth/auth-facade.js";
 import type { UsersFacadeDependencies } from "../../src/types/users/default-users-facade.js";
 import type { UserAcl } from "../../src/types/user-roles/user-roles-mapper.js";
+import type { UserDomainInfo } from "../../src/types/users/users-mapper.js";
 import type { UserBasicInfo } from "../../src/types/users/users-model.js";
 
-const USER: UserBasicInfo = {
+const USER: UserDomainInfo = {
     id: "user-1", username: "Clan_User", active: true,
     created_at: new Date("2026-01-01T00:00:00Z"), updated_at: new Date("2026-01-01T00:00:00Z")
 };
+const STORED_USER: UserBasicInfo = { ...USER, main_account_id: null, secondary_account_id: null };
 const ADMIN: VerifiedAccessToken = { id: "admin-1", roles: ["ADMIN"], scope: ["ADMIN"], iat: 1, exp: 2 };
 const LIMITED_ADMIN: VerifiedAccessToken = { ...ADMIN, scope: ["CVZ"] };
 const CLIENT_TX = { id: "users-transaction" };
@@ -18,12 +20,12 @@ const CLIENT_TX = { id: "users-transaction" };
 function createFacade(): { facade: DefaultUsersFacade<typeof CLIENT_TX>; dependencies: UsersFacadeDependencies<typeof CLIENT_TX> } {
     const dependencies: UsersFacadeDependencies<typeof CLIENT_TX> = {
         usersService: {
-            getAll: vi.fn(async () => [USER, { ...USER, id: "admin-2" }]),
-            getById: vi.fn(async () => USER),
-            authenticate: vi.fn(async () => USER),
+            getAll: vi.fn(async () => [STORED_USER, { ...STORED_USER, id: "admin-2" }]),
+            getById: vi.fn(async () => STORED_USER),
+            authenticate: vi.fn(async () => STORED_USER),
             checkPassword: vi.fn(async () => {}),
-            create: vi.fn(async () => USER),
-            update: vi.fn(async () => USER),
+            create: vi.fn(async () => STORED_USER),
+            update: vi.fn(async () => STORED_USER),
             delete: vi.fn(async ({ id }) => ({ id }))
         },
         usersMapper: DefaultUsersMapper,

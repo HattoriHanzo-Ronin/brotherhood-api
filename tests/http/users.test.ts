@@ -199,4 +199,54 @@ describe("Users HTTP", () => {
         expect(previousLogin.status).toBe(401);
         expect(await login("cvz", newPassword)).toMatch(/^access_token=/);
     });
+
+    it("links accounts by UUID and returns the relationship from both users", async () => {
+        const admin = await login("admin");
+        const response = await app.request("/users", {
+            method: "POST",
+            ...json({ username: "Secondary", password: PASSWORD, active: true, roles: ["CVZ"], main_account_id: CVZ_ID }, admin)
+        });
+        expect(response.status).toBe(201);
+        const secondary = await response.json();
+        expect(secondary).toMatchObject({ main_account_id: CVZ_ID });
+        expect(secondary).not.toHaveProperty("secondary_account_id");
+        const main = await app.request(`/users/${CVZ_ID}`, { headers: { Cookie: admin } });
+        const principal = await main.json();
+        expect(principal).toMatchObject({ secondary_account_id: secondary.id });
+        expect(principal).not.toHaveProperty("main_account_id");
+        const list = await app.request("/users", { headers: { Cookie: admin } });
+        expect(await list.json()).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: CVZ_ID, secondary_account_id: secondary.id }),
+            expect.objectContaining({ id: secondary.id, main_account_id: CVZ_ID })
+        ]));
+
+        const self = await app.request("/users", { method: "PATCH", ...json({ id: CVZ_ID, main_account_id: CVZ_ID }, admin) });
+        expect(self.status).toBe(400);
+        const cvz = await login("cvz");
+        const denied = await app.request("/users", { method: "PATCH", ...json({ id: CVZ_ID, main_account_id: null }, cvz) });
+        expect(denied.status).toBe(403);
+        const missing = await app.request("/users", {
+            method: "PATCH", ...json({ id: secondary.id, main_account_id: "13abf296-15ab-47e1-a885-33400caa38e3" }, admin)
+        });
+        expect(missing.status).toBe(404);
+
+        const unlinked = await app.request("/users", { method: "PUT", ...json({ id: secondary.id, main_account_id: null }, admin) });
+        expect(unlinked.status).toBe(200);
+        expect(await unlinked.json()).not.toHaveProperty("main_account_id");
+        const mainAfter = await app.request(`/users/${CVZ_ID}`, { headers: { Cookie: admin } });
+        const unrelated = await mainAfter.json();
+        expect(unrelated).not.toHaveProperty("secondary_account_id");
+        expect(unrelated).not.toHaveProperty("main_account_id");
+
+        const relinked = await app.request("/users", {
+            method: "PATCH", ...json({ id: secondary.id, main_account_id: CVZ_ID }, admin)
+        });
+        expect(relinked.status).toBe(200);
+        expect(await relinked.json()).toMatchObject({ main_account_id: CVZ_ID });
+        const renamed = await app.request("/users", {
+            method: "PUT", ...json({ id: secondary.id, username: "Renamed_Secondary" }, admin)
+        });
+        expect(renamed.status).toBe(200);
+        expect(await renamed.json()).toMatchObject({ username: "Renamed_Secondary", main_account_id: CVZ_ID });
+    });
 });
