@@ -1,4 +1,5 @@
 import type { LogLevel } from "../logger/logger.js";
+import type { SocketSessionLimits } from "../socket-sessions/default-socket-sessions-service.js";
 
 export type Environment = Readonly<{
     port: number;
@@ -10,6 +11,8 @@ export type Environment = Readonly<{
     secureCookies: boolean;
     jwtAccessTokenExpiresIn: number;
     jwtRefreshTokenExpiresIn: number;
+    socketSessionLimits: SocketSessionLimits;
+    socketPingTimeout: number;
     logLevel: LogLevel;
     logDirectory: string;
     logRetentionWeeks: number;

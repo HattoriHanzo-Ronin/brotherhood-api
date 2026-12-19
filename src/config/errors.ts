@@ -18,6 +18,10 @@ const API_ERROR = Object.freeze({
     authenticationRequired: "AUTHENTICATION_REQUIRED",
     refreshTokenUserNotFound: "REFRESH_TOKEN_USER_NOT_FOUND",
     invalidToken: "INVALID_TOKEN",
+    socketConnectionCapacityReached: "SOCKET_CONNECTION_CAPACITY_REACHED",
+    socketConnectionLimitReached: "SOCKET_CONNECTION_LIMIT_REACHED",
+    socketSessionInvalid: "SOCKET_SESSION_INVALID",
+    socketSessionNotFound: "SOCKET_SESSION_NOT_FOUND",
 } as const);
 
 export default API_ERROR;
