@@ -25,6 +25,7 @@ const API_ERROR = Object.freeze({
     socketConnectionLimitReached: "SOCKET_CONNECTION_LIMIT_REACHED",
     socketSessionInvalid: "SOCKET_SESSION_INVALID",
     socketSessionNotFound: "SOCKET_SESSION_NOT_FOUND",
+    unsupportedCharacterImageType: "UNSUPPORTED_CHARACTER_IMAGE_TYPE",
 } as const);
 
 export default API_ERROR;
