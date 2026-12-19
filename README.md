@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -27,6 +27,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Authentication | HttpOnly access and refresh cookies, transactional refresh rotation and logout |
 | Users and Roles | HTTP administration and self-service endpoints with ADMIN/CVZ roles, scopes and transactional role writes |
 | Account Linking | Optional primary-account UUIDs and reverse secondary-account identifiers |
+| Transactional Notifications | PostgreSQL LISTEN/NOTIFY distributes committed resource versions to API replicas |
 | WebSocket Sessions | Owned sessions, authorized subscriptions, connection limits and heartbeat |
 | Resource Versions | Transaction-bound version reads and change detection for the users resource |
 | Secrets | Database password and separate JWT signing secrets loaded from files and cached in memory |
@@ -131,7 +132,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking and the WebSocket session lifecycle. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking and the WebSocket session lifecycle and PostgreSQL notification delivery. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -159,7 +160,7 @@ Versions are selected as PostgreSQL text and remain strings through the service 
 
 PostgreSQL change detection compares each version row's `xmin` with the transaction ID returned by `pg_current_xact_id_if_assigned()`. Callers supply the transaction client so version reads can share the same transaction or read snapshot as their associated data.
 
-`server-postgres.ts` constructs the model, service and facade. The users listing returns its snapshot version in the `Data-Version` header. Post-commit WebSocket delivery is connected in a later module.
+`server-postgres.ts` constructs the model, service and facade. The users listing returns its snapshot version in the `Data-Version` header. User writes now queue their changed versions in the same PostgreSQL transaction; listeners deliver them after commit.
 
 ## Authentication
 
@@ -223,7 +224,19 @@ A session belongs to its creator and accepts one connection. Pending sessions co
 
 The gateway sends a ping every 30 seconds and terminates connections that do not answer within `SOCKET_PING_TIMEOUT`. Disconnects and expiry remove the session. Unexpected gateway and delivery failures produce diagnostic logs without routine connection monitoring.
 
-This module provides the transport and notification delivery. Publishing committed database changes and delivery across API replicas are introduced in the next module; user writes do not publish WebSocket events yet.
+User creation, updates and deletion publish changed resource versions transactionally. Each PostgreSQL listener forwards committed events to its local WebSocket subscribers.
+
+## PostgreSQL Notifications
+
+User creation, updates (including roles and password changes) and successful deletion read the changed `data_versions` rows through the write transaction and execute `pg_notify` on that same client. PostgreSQL delivers notifications after commit; rolled-back writes do not generate committed notifications. Empty version maps are skipped.
+
+Each process opens a dedicated PostgreSQL connection and listens on `brotherhood_api_socket_events_v1`. API replicas must use the same database and access JWT secret. The publisher encrypts and authenticates event payloads with AES-256-GCM using a key derived from that secret and the channel name. Listeners validate decoded events before forwarding their versions to local subscribers. No new environment variable or table is introduced.
+
+If the listener loses its connection, it retries every five seconds. After each successful LISTEN, including startup, the process closes its existing socket sessions so clients reconnect, subscribe again and reload their lists. Notifications are transient; they are not a durable queue or a replacement for reading the current list and its `Data-Version`.
+
+WebSocket sessions and limits remain local to each process. Route `/socket-sessions`, its subroutes and `/events/:id` to the same replica using affinity, including the upgrade request. Other HTTP operations may use any replica: committed database notifications reach all active listeners. A replica failover requires a new socket session and a list reload.
+
+Changes made directly in PostgreSQL may increment versions through schema triggers, but this publisher only emits notifications for writes processed by the API. External writers must arrange their own notification integration if required. The database must already provide the version rows and increment triggers described above; the API does not create its schema.
 
 ## Account Linking
 
@@ -313,6 +326,7 @@ src/
     utils/
         connection/
             postgres/
+                postgres-socket-notifications.ts
         error/
             postgres/
         logger/
@@ -336,6 +350,8 @@ tests/
     schemas/
     services/
     utils/
+        connection/
+            postgres/
         logger/
         token-providers/
         postgres-db-utils.test.ts
@@ -364,7 +380,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] User administration endpoints
 - [x] Primary and secondary account linking
 - [x] Authenticated WebSocket sessions
-- [ ] Transactional notifications across API replicas
+- [x] Transactional notifications across API replicas
 - [ ] Log browsing and real-time subscriptions
 - [ ] Shared WebP image storage
 - [ ] Town characters, gifts and daily interactions
