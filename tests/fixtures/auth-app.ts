@@ -1,8 +1,13 @@
+import { SOCKET_DEFAULTS } from "../../src/config/constants.js";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { vi } from "vitest";
 import createApp from "../../src/app.js";
+import SocketSessionsController from "../../src/controllers/socket-sessions-controller.js";
+import DefaultSocketSessionsService from "../../src/services/impl/default-socket-sessions-service.js";
+import DefaultSocketSessionsFacade from "../../src/facades/impl/default-socket-sessions-facade.js";
+import SocketEventsGateway from "../../src/utils/gateways/impl/socket-events-gateway.js";
 import AuthController from "../../src/controllers/auth-controller.js";
 import UsersController from "../../src/controllers/users-controller.js";
 import DefaultAuthFacade from "../../src/facades/impl/default-auth-facade.js";
@@ -55,7 +60,10 @@ function storedUser(id: string, user: UserInsert): TestUser {
     return { ...user, main_account_id: user.main_account_id ?? null, secondary_account_id: null, id, created_at: date, updated_at: date };
 }
 
-export async function createAuthTestApp() {
+export async function createAuthTestApp(
+    socketSessionsService = new DefaultSocketSessionsService({ ...SOCKET_DEFAULTS, reservedConnections: new Map() }),
+    pingTimeout: number = SOCKET_DEFAULTS.pingTimeout
+) {
     let state: TestTransaction = {
         users: new Map([
             [ADMIN_ID, storedUser(ADMIN_ID, { username: "admin", password: PASSWORD, active: true })],
@@ -182,6 +190,7 @@ export async function createAuthTestApp() {
         userRolesService: new DefaultUserRolesService({ userRolesModel }),
         userRolesMapper: DefaultUserRolesMapper
     });
+    const socketSessionsFacade = new DefaultSocketSessionsFacade({ socketSessionsService });
     let afterUsersVersionRead: (() => Promise<void>) | undefined;
     const usersFacade = new DefaultUsersFacade<TestTransaction>({
         usersService,
@@ -219,10 +228,13 @@ export async function createAuthTestApp() {
     const app = createApp({
         authController: new AuthController({ authFacade, secure: true, lifetimes: TOKEN_LIFETIMES }),
         usersController: new UsersController({ usersFacade }),
+        socketSessionsController: new SocketSessionsController({ socketSessionsFacade }),
         accessTokenProvider,
         appOrigin: APP_ORIGIN
     });
     const server = createServer(app);
+    const socketGateway = new SocketEventsGateway({ socketSessionsFacade, accessTokenProvider, appOrigin: APP_ORIGIN, pingTimeout });
+    socketGateway.attach({ server });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const address = server.address();
@@ -237,6 +249,8 @@ export async function createAuthTestApp() {
     }
 
     function close(): Promise<void> {
+        socketSessionsService.closeAll();
+        socketGateway.close();
         return new Promise((resolve, reject) => {
             server.close((error) => {
                 if (error) {
@@ -250,7 +264,7 @@ export async function createAuthTestApp() {
     }
 
     return {
-        request, close, getSessionCount: () => state.sessions.size,
+        request, close, socketUrl: `ws://127.0.0.1:${port}`, getSessionCount: () => state.sessions.size,
         afterUsersVersionRead: (callback?: () => Promise<void>) => {
             afterUsersVersionRead = callback;
         }
