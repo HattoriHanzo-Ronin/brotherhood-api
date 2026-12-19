@@ -4,7 +4,11 @@ import type { SocketSessionLimits } from "../types/socket-sessions/default-socke
 import type { Environment } from "../types/config/environment.js";
 import type { LogLevel } from "../types/logger/logger.js";
 
-const { PORT, LOG_LEVEL, LOG_DIRECTORY, LOG_RETENTION_WEEKS, LOG_CLEANUP_WEEKDAY, LOG_CLEANUP_HOUR, HOSTDB, PORTDB, USERDB, DB, APP_ORIGIN, NODE_ENV, JWT_ACCESS_TOKEN_EXPIRES_IN, JWT_REFRESH_TOKEN_EXPIRES_IN, SOCKET_MAX_CONNECTIONS, SOCKET_MAX_CONNECTIONS_PER_USER, SOCKET_SESSION_INACTIVITY_TIMEOUT, SOCKET_RESERVED_CONNECTIONS, SOCKET_PING_TIMEOUT } = process.env;
+const {
+    PORT, HOSTDB, PORTDB, USERDB, DB, APP_ORIGIN, NODE_ENV, JWT_ACCESS_TOKEN_EXPIRES_IN, JWT_REFRESH_TOKEN_EXPIRES_IN,
+    SOCKET_MAX_CONNECTIONS, SOCKET_MAX_CONNECTIONS_PER_USER, SOCKET_SESSION_INACTIVITY_TIMEOUT, SOCKET_PING_TIMEOUT,
+    SOCKET_RESERVED_CONNECTIONS, IMG_DIR, LOG_LEVEL, LOG_DIRECTORY, LOG_RETENTION_WEEKS, LOG_CLEANUP_WEEKDAY, LOG_CLEANUP_HOUR
+} = process.env;
 const ORIGIN = parseOrigin(required("APP_ORIGIN", APP_ORIGIN));
 
 const ENV: Environment = Object.freeze({
@@ -19,6 +23,7 @@ const ENV: Environment = Object.freeze({
     jwtRefreshTokenExpiresIn: parseDuration("JWT_REFRESH_TOKEN_EXPIRES_IN", JWT_REFRESH_TOKEN_EXPIRES_IN),
     socketSessionLimits: parseSocketSessionLimits(),
     socketPingTimeout: parseInteger("SOCKET_PING_TIMEOUT", SOCKET_PING_TIMEOUT ?? String(SOCKET_DEFAULTS.pingTimeout), 1, 30_000),
+    imageDirectory: required("IMG_DIR", IMG_DIR),
     logLevel: parseLogLevel(LOG_LEVEL),
     logDirectory: required("LOG_DIRECTORY", LOG_DIRECTORY),
     logRetentionWeeks: parseInteger("LOG_RETENTION_WEEKS", LOG_RETENTION_WEEKS, 1, Number.MAX_SAFE_INTEGER),

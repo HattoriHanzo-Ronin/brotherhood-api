@@ -13,6 +13,7 @@ export type Environment = Readonly<{
     jwtRefreshTokenExpiresIn: number;
     socketSessionLimits: SocketSessionLimits;
     socketPingTimeout: number;
+    imageDirectory: string;
     logLevel: LogLevel;
     logDirectory: string;
     logRetentionWeeks: number;
