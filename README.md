@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints and persistent JSON logging. Real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking and persistent JSON logging. Real-time communication and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -26,6 +26,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Transactions | Normal transactions and read-only repeatable-read snapshots prepared in the composition root |
 | Authentication | HttpOnly access and refresh cookies, transactional refresh rotation and logout |
 | Users and Roles | HTTP administration and self-service endpoints with ADMIN/CVZ roles, scopes and transactional role writes |
+| Account Linking | Optional primary-account UUIDs and reverse secondary-account identifiers |
 | Resource Versions | Transaction-bound version reads and change detection for the users resource |
 | Secrets | Database password and separate JWT signing secrets loaded from files and cached in memory |
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
@@ -124,7 +125,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies and user administration endpoints. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints and account linking. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -197,6 +198,24 @@ Usernames preserve their case and accept 3–30 letters, digits, hyphens or unde
 An administrator with `ADMIN` scope must supply roles when creating an account. Scopes belong to accounts with the `ADMIN` role. User creation and role writes share a transaction; replacing roles deletes and reinserts assignments through the supplied transaction. Listing reads the version, users and roles in one read-only snapshot, then filters results according to the caller's scope.
 
 The external database must provide `users`, `user_roles` and the `user_role_enum` PostgreSQL type with `ADMIN` and `CVZ` values, along with the `users` row in `data_versions`. Database-side password storage and updates remain the responsibility of the existing schema; password checks use PostgreSQL `crypt`. Username uniqueness violations map to `409 USER_USERNAME_ALREADY_EXISTS`. No database schema is created by the API.
+
+## Account Linking
+
+Create a secondary account through `POST /users` with `main_account_id` set to the existing principal user's UUID, or change that relationship through `PATCH /users` or `PUT /users` with the secondary account's `id` and `main_account_id`.
+
+| Input or response field | Meaning |
+| --- | --- |
+| `main_account_id: "<uuid>"` | Links the account to an existing principal account accessible to the administrator |
+| `main_account_id: null` | Removes the link during an update |
+| Omitted `main_account_id` | Leaves the link unchanged during an update |
+| Response `main_account_id` | Identifies the principal account from its secondary account |
+| Response `secondary_account_id` | Identifies the secondary account from its principal account; read-only |
+
+Responses omit either relationship field when its database value is null. Listing, individual reads, creation and updates use the same mapping. Existing role and scope protections apply: ordinary users cannot change these links, and administrators must have access to the selected principal account. Update validation rejects linking an account to itself, including UUIDs with different letter case.
+
+The external `users` table must provide a nullable UUID `main_account_id`, with foreign key `users_main_account_id_fkey` referencing `users(id)` using `ON DELETE SET NULL`, and unique constraint `users_main_account_id_key`. The uniqueness constraint allows at most one secondary account per principal. `secondary_account_id` is derived when reading and is not a stored column. Self-link validation belongs to the API schema; no additional database CHECK constraint is required by this contract.
+
+A missing or inaccessible principal returns `404 USER_NOT_FOUND` during the access lookup. A foreign-key failure maps to `404 USER_MAIN_ACCOUNT_NOT_FOUND`; a duplicate principal assignment maps to `409 USER_ACCOUNT_LINK_CONFLICT`. Database schema changes must be applied externally.
 
 ## Validation and Error Handling
 
@@ -313,7 +332,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] User and role management
 - [x] Cookie-based authentication and refresh tokens
 - [x] User administration endpoints
-- [ ] Primary and secondary account linking
+- [x] Primary and secondary account linking
 - [ ] Authenticated WebSocket sessions
 - [ ] Transactional notifications across API replicas
 - [ ] Log browsing and real-time subscriptions
