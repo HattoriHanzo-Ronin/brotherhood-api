@@ -11,6 +11,7 @@ const TEST_ENV = {
     JWT_ACCESS_TOKEN_EXPIRES_IN: "30min",
     JWT_REFRESH_TOKEN_EXPIRES_IN: "7d",
     LOG_LEVEL: "info",
+    IMG_DIR: "/srv/images",
     LOG_DIRECTORY: "logs/main-api",
     LOG_RETENTION_WEEKS: "8",
     LOG_CLEANUP_WEEKDAY: "1",
@@ -48,6 +49,7 @@ describe("Environment", () => {
             socketSessionLimits: { maxConnections: 300, maxConnectionsPerUser: 3, inactivityTimeout: 900_000, reservedConnections: new Map() },
             socketPingTimeout: 5_000,
             logLevel: "info",
+            imageDirectory: "/srv/images",
             logDirectory: "logs/main-api",
             logRetentionWeeks: 8,
             logCleanupWeekday: 1,
@@ -56,7 +58,7 @@ describe("Environment", () => {
         expect(Object.isFrozen(env)).toBe(true);
     });
 
-    it.each(["PORT", "APP_ORIGIN", "HOSTDB", "JWT_REFRESH_TOKEN_EXPIRES_IN", "LOG_DIRECTORY"])("requires %s", async (name) => {
+    it.each(["PORT", "APP_ORIGIN", "HOSTDB", "JWT_REFRESH_TOKEN_EXPIRES_IN", "IMG_DIR", "LOG_DIRECTORY"])("requires %s", async (name) => {
         vi.stubEnv(name, undefined);
         await expect(import("../../src/config/environment.js")).rejects.toThrow(`Missing configuration: ${name}`);
     });
