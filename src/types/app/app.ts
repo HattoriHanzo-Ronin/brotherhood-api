@@ -1,5 +1,7 @@
+import type SquadCatSkinsController from "../../controllers/squad-cat-skins-controller.js";
 import type GiftsController from "../../controllers/gifts-controller.js";
 import type AuthController from "../../controllers/auth-controller.js";
+import type SquadCatsController from "../../controllers/squad-cats-controller.js";
 import type LogsController from "../../controllers/logs-controller.js";
 import type SocketSessionsController from "../../controllers/socket-sessions-controller.js";
 import type TownCharactersController from "../../controllers/town-characters-controller.js";
@@ -10,6 +12,8 @@ import type { AuthAccessTokenPayload, VerifiedAccessToken } from "../auth/auth-f
 export type AppDependencies = {
     giftsController: GiftsController;
     authController: AuthController;
+    squadCatSkinsController: SquadCatSkinsController;
+    squadCatsController: SquadCatsController;
     logsController: LogsController;
     socketSessionsController: SocketSessionsController;
     usersController: UsersController;

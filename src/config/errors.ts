@@ -31,6 +31,13 @@ const API_ERROR = Object.freeze({
     characterGiftAlreadyExists: "CHARACTER_GIFT_ALREADY_EXISTS",
     characterGiftNotFound: "CHARACTER_GIFT_NOT_FOUND",
     townCharacterImageNotFound: "TOWN_CHARACTER_IMAGE_NOT_FOUND",
+    squadCatSkinNotFound: "SQUAD_CAT_SKIN_NOT_FOUND",
+    squadCatSkinImageNotFound: "SQUAD_CAT_SKIN_IMAGE_NOT_FOUND",
+    squadCatSkinNameAlreadyExists: "SQUAD_CAT_SKIN_NAME_ALREADY_EXISTS",
+    squadCatImageNotFound: "SQUAD_CAT_IMAGE_NOT_FOUND",
+    squadCatNotFound: "SQUAD_CAT_NOT_FOUND",
+    squadCatNameAlreadyExists: "SQUAD_CAT_NAME_ALREADY_EXISTS",
+    squadCatSkillNameAlreadyExists: "SQUAD_CAT_SKILL_NAME_ALREADY_EXISTS",
     townCharacterNotFound: "TOWN_CHARACTER_NOT_FOUND",
     townCharacterNameAlreadyExists: "TOWN_CHARACTER_NAME_ALREADY_EXISTS"
 } as const);
