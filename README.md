@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, squad cats with skills and persistent skins, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, squad cats with skills and persistent skins, shared calendar events for characters and cats, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -37,6 +37,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Town Characters | CVZ listing, transactional character/gift relations and public WebP reads |
 | Character Interactions | Per-user gift/talk dates, self-service updates and schema validation against the current UTC day |
 | Squad Cats | CVZ listing, transactional skills and named skins with independent WebP images |
+| CVZ Events | Shared date-only events managed with ADMIN and CVZ, with nullable associations and nested metadata on characters and cats |
 | Shared Gifts | Catalog CRUD with ADMIN and CVZ, independent friendship points per character and transactional version notifications |
 | Image Storage | Shared file-storage contract, atomic replacement and WebP container validation |
 | Log Browsing | Private date listings, filtered pages, conditional ETags and local WebSocket change notices |
@@ -355,8 +356,8 @@ Adding a relation with `POST /town-characters/:id/gifts` does not replace the ch
 | Method and route | Access and response |
 | --- | --- |
 | `GET /town-characters` | Access cookie and `CVZ` role; returns characters with nested gifts and the current user's interaction dates |
-| `POST /town-characters` | Both `ADMIN` and `CVZ`; receives `{ name, gifts }` and returns `201` |
-| `PATCH /town-characters/:id` and `PUT /town-characters/:id` | Both roles; partial name or gift-list update |
+| `POST /town-characters` | Both `ADMIN` and `CVZ`; receives `{ name, gifts, event_id? }` and returns `201` |
+| `PATCH /town-characters/:id` and `PUT /town-characters/:id` | Both roles; partial name, gift-list or event association update |
 | `POST /town-characters/:id/gifts` | Both roles; adds one existing gift with `{ gift_id, friendship_points }`; returns `201` or `409 CHARACTER_GIFT_ALREADY_EXISTS` |
 | `PATCH /town-characters/:id/gifts/:giftId` and `PUT /town-characters/:id/gifts/:giftId` | Both roles; receives `{ friendship_points }` and corrects that existing relation only |
 | `DELETE /town-characters/:id` | Both roles; deletes the character and returns `{ id }` |
@@ -403,11 +404,31 @@ The external `user_character_interactions` table must provide user_id, character
 | PUT/PATCH /squad-cats/:id | Both roles; partial cat update and optional full skill replacement |
 | DELETE /squad-cats/:id | Both roles; deletes the cat and its skills and skins, returning `{ id }` |
 
-Creation receives name, rarity, attack, attack_speed, critical_chance, attack_range and skills. Rarities are COMMON, RARE, EPIC, LEGENDARY and MYTHIC. Each skill requires name and cooldown and accepts the optional effects defined in squad_cat_skills. Omitted effects are stored as null, null effects are omitted from responses and zero values are retained. Decimal fields are JSON numbers with up to two decimal places and the PostgreSQL column limits.
+Creation receives name, rarity, attack, attack_speed, critical_chance, attack_range and skills, plus optional event_id. Rarities are COMMON, RARE, EPIC, LEGENDARY and MYTHIC. Each skill requires name and cooldown and accepts the optional effects defined in squad_cat_skills. Omitted effects are stored as null, null effects are omitted from responses and zero values are retained. Decimal fields are JSON numbers with up to two decimal places and the PostgreSQL column limits.
 
 Omitting skills during an update preserves them. Supplying the array replaces the collection, and [] removes all skills. A skill retaining its name keeps its UUID. The facade saves cats and skills transactionally. The external database must provide squad_cats, squad_cat_skills and the squad_cat_rarity type.
 
 GET /squad-cats/:id/image is public. PUT/PATCH on that path require both ADMIN and CVZ, accept raw image/webp up to 5 MiB and return 204. The API checks that the cat exists and stores its image under IMG_DIR/squad-cat-images/<id>. Deletion removes the image. Both character entities share ImageStorage. Startup creates character-images, squad-cat-images and squad-cat-skin-images below IMG_DIR if necessary.
+
+## CVZ Events
+
+Calendar events are shared by town characters and squad cats. All event endpoints require the access cookie and **both ADMIN and CVZ roles**. Mutations also validate the configured origin and accept JSON up to 16 KiB.
+
+| Method and route | Contract |
+| --- | --- |
+| GET /cvz-events | Returns a direct array ordered by start_date, name and id |
+| POST /cvz-events | Receives `{ name, start_date, end_date }`; returns the complete event with 201 |
+| PUT/PATCH /cvz-events/:id | Partial update of name or dates; returns the complete event |
+
+An event contains `{ id, name, start_date, end_date }`. Names are trimmed, nonempty and limited to 100 characters; duplicate names and identical date ranges are allowed. Dates are real calendar dates formatted as YYYY-MM-DD, with inclusive boundaries. The end must be equal to or later than the start. Partial edits lock the stored event row and validate the merged interval inside the write transaction. Empty edits and invalid dates return `400 VALIDATION_FAILED` with field details; missing events return `404 EVENT_NOT_FOUND`. There is no event deletion endpoint.
+
+Character and cat creation/update accept `event_id` as a UUID or null. Omitting it on creation stores null; omitting it on update preserves the association, while explicit null removes it. Event-only updates are supported and preserve gifts, skills and skins. An unknown event reference returns `404 EVENT_NOT_FOUND`.
+
+Character and cat list/create/update responses include both `event_id` and `event`. With an association, event is the complete nested event object; without one, both fields are null. CVZ readers receive this metadata through the resource listing without access to GET /cvz-events. Changes to a shared event appear on subsequent resource reads. Resource names remain unchanged; display suffixes belong to the frontend.
+
+The API returns all characters and cats regardless of event dates. The web applies town availability using the current UTC calendar date and inclusive boundaries, keeps characters without an event visible and does not hide squad cats by event dates. Events have no socket subscription or data version; reload the affected lists after edits. WebSocket upgrades remain under `/events/:sessionId`; `/cvz-events` belongs exclusively to the game entity, with its own controller, facade, service, model, schemas and types. There is no game HTTP alias under `/events`.
+
+The external database provides events with id, name, start_date and end_date, plus nullable event_id foreign keys on town_characters and squad_cats. PostgreSQL DATE values are projected as date-only strings. The foreign keys must be named town_characters_event_id_fkey and squad_cats_event_id_fkey for error translation. The API does not create database objects.
 
 ## Squad Cat Skins
 
@@ -460,6 +481,7 @@ src/
                 gifts/
                 town-characters/
                 user-character-interactions/
+                cvz-events/
                 data-versions/
                 refresh-tokens/
                 user-roles/
@@ -481,6 +503,7 @@ src/
         town-characters/
         user-character-interactions/
         config/
+        cvz-events/
         data-versions/
         express/
         logger/
@@ -557,6 +580,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Town characters and gifts
 - [x] Daily character interactions
 - [x] Squad cats, skills and persistent skins
+- [x] Shared calendar events and resource associations
 
 ## License
 
