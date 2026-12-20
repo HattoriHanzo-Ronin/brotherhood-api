@@ -20,11 +20,13 @@ import FileImageStorage from "../../src/utils/storage/impl/file-image-storage.js
 import { CHARACTER_IMAGE_MAX_BYTES } from "../../src/config/character-images.js";
 import DefaultCharacterImagesService from "../../src/services/impl/default-character-images-service.js";
 import DefaultCharacterGiftsService from "../../src/services/impl/default-character-gifts-service.js";
+import DefaultUserCharacterInteractionsService from "../../src/services/impl/default-user-character-interactions-service.js";
+import type { UserCharacterInteraction } from "../../src/types/user-character-interactions/user-character-interactions-model.js";
 import DefaultTownCharactersService from "../../src/services/impl/default-town-characters-service.js";
 import type { CharacterGift } from "../../src/types/character-gifts/character-gifts-model.js";
 import type { TownCharacter } from "../../src/types/town-characters/town-characters-model.js";
 import PostgresErrors from "../../src/utils/error/postgres/postgres-errors.js";
-import { APP_ORIGIN, PASSWORD, cookies, createAuthTestApp, json } from "../fixtures/auth-app.js";
+import { APP_ORIGIN, ADMIN_ID, CVZ_ID, PASSWORD, cookies, createAuthTestApp, json } from "../fixtures/auth-app.js";
 
 vi.mock("../../src/utils/logger/logger.js", () => ({
     default: { getLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }
@@ -34,6 +36,8 @@ const FIRST_ID = "3374f654-891e-4e8e-bbfb-e09cf75c3885";
 const SECOND_ID = "ba3afc64-2475-4547-bf02-0877afb20834";
 const GIFT_ID = "29ad105b-a382-4bbb-ac3e-860f78474042";
 const TODAY = "2026-12-11";
+const YESTERDAY = "2026-12-10";
+const TOMORROW = "2026-12-12";
 const CHARACTERS = [{ id: FIRST_ID, name: "Ada" }, { id: SECOND_ID, name: "Bram" }];
 const GIFT = { id: GIFT_ID, name: "Apple", friendship_points: 5, gems: 0, gold: null };
 const SHARED_GIFT: Gift = { id: GIFT_ID, name: GIFT.name, gems: GIFT.gems, gold: GIFT.gold };
@@ -46,8 +50,14 @@ const BOWL_ID = "a0f4e93a-d139-49a4-9639-c28c43dc53d5";
 const BREAD = { gift_id: BREAD_ID, friendship_points: 10 };
 const BREAD_RESPONSE = { id: BREAD_ID, name: "Bread", friendship_points: 10, gems: 2, gold: null };
 
+const INTERACTIONS: (UserCharacterInteraction & { userId: string })[] = [
+    { userId: CVZ_ID, character_id: FIRST_ID, last_gift_date: YESTERDAY, last_talk_date: null },
+    { userId: ADMIN_ID, character_id: SECOND_ID, last_gift_date: null, last_talk_date: TODAY }
+];
+
 type CharacterTransaction = {
     characters: Map<string, TownCharacter>;
+    interactions: (UserCharacterInteraction & { userId: string })[];
     gifts: Map<string, Gift>;
     characterGifts: Map<string, CharacterGift>;
     notifications: SocketNotificationEvent[];
@@ -85,19 +95,21 @@ describe("Town characters and gifts HTTP", () => {
             character_id: FIRST_ID, gift_id: GIFT_ID, friendship_points: GIFT.friendship_points
         }]]);
         const socketSessionsService = new DefaultSocketSessionsService({ ...SOCKET_DEFAULTS, reservedConnections: new Map() });
+        let interactions = [...INTERACTIONS];
         let giftVersion = 1n;
         let pendingTransaction = Promise.resolve();
         function tx<Result>(callback: (clientTx: CharacterTransaction) => Result | Promise<Result>): Promise<Result> {
             const transaction = pendingTransaction.then(async () => {
                 const clientTx: CharacterTransaction = {
                     characters: new Map(characters), gifts: new Map(gifts), characterGifts: new Map(characterGifts), notifications: [],
-                    giftVersion, giftsChanged: false
+                    giftVersion, giftsChanged: false, interactions: [...interactions]
                 };
                 const result = await callback(clientTx);
                 characters = clientTx.characters;
                 gifts = clientTx.gifts;
                 characterGifts = clientTx.characterGifts;
                 giftVersion = clientTx.giftVersion;
+                interactions = clientTx.interactions;
                 for (const event of clientTx.notifications) {
                     deliveredEvents.push(event);
                     app.dispatchNotification(event);
@@ -203,6 +215,7 @@ describe("Town characters and gifts HTTP", () => {
                             }
                         }
 
+                        clientTx.interactions = clientTx.interactions.filter(({ character_id }) => character_id !== id);
                         return { id };
                     }
                 },
@@ -263,15 +276,43 @@ describe("Town characters and gifts HTTP", () => {
                     }
                 }
             }),
+            userCharacterInteractionsService: new DefaultUserCharacterInteractionsService({
+                userCharacterInteractionsModel: {
+                    async getByCharacters({ userId, characterIds, clientTx }) {
+                        return clientTx.interactions
+                            .filter((record) => record.userId === userId && characterIds.includes(record.character_id))
+                            .map(({ character_id, last_gift_date, last_talk_date }) => ({ character_id, last_gift_date, last_talk_date }));
+                    },
+                    async upsert({ clientTx, userId, characterId, data }) {
+                        const character_id = characterId.toLowerCase();
+                        if (!clientTx.characters.has(character_id)) {
+                            throw Object.assign(new DatabaseError("Unknown character", 0, "error"), {
+                                code: "23503", constraint: "user_character_interactions_character_id_fkey"
+                            });
+                        }
+
+                        const current = clientTx.interactions.find((record) => record.userId === userId && record.character_id === character_id);
+                        const updated = {
+                            character_id,
+                            last_gift_date: data.last_gift_date ?? current?.last_gift_date ?? null,
+                            last_talk_date: data.last_talk_date ?? current?.last_talk_date ?? null
+                        };
+                        clientTx.interactions = clientTx.interactions.filter((record) => record !== current);
+                        clientTx.interactions.push({ userId, ...updated });
+                        return updated;
+                    }
+                },
+                entityError: PostgresErrors.userCharacterInteractions
+            }),
             townCharactersMapper: DefaultTownCharactersMapper,
-            readSnapshot: (callback) => callback({ characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false }),
+            readSnapshot: (callback) => callback({ characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false, interactions }),
             tx
         });
         app = await createAuthTestApp(socketSessionsService, undefined, undefined,
             new TownCharactersController({ townCharactersFacade }),
             new GiftsController({ giftsFacade: new DefaultGiftsFacade({
                 giftsService, tx,
-                readSnapshot: (callback) => callback({ characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false }),
+                readSnapshot: (callback) => callback({ characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false, interactions }),
                 dataVersionsFacade: {
                     async getById({ clientTx }) { return { version: clientTx.giftVersion.toString() }; },
                     async getChanged({ clientTx }) { return clientTx.giftsChanged ? { gifts: clientTx.giftVersion.toString() } : {}; }
@@ -286,6 +327,18 @@ describe("Town characters and gifts HTTP", () => {
         vi.useRealTimers();
     });
 
+    it("lists characters with gifts and only the authenticated CVZ user's interaction dates", async () => {
+        const access = await login("cvz");
+        const response = await app.request(`/town-characters?userId=${ADMIN_ID}`, { headers: { Cookie: access } });
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Data-Version")).toBeNull();
+        expect(await response.json()).toEqual([
+            { ...CHARACTERS[0], gifts: [GIFT], interaction: { last_gift_date: YESTERDAY, last_talk_date: null } },
+            { ...CHARACTERS[1], gifts: [], interaction: null }
+        ]);
+    });
+
     it("reads the catalog and gifts from the same snapshot during a concurrent update", async () => {
         const access = await login("manager");
         afterCharactersRead = async () => {
@@ -293,17 +346,21 @@ describe("Town characters and gifts HTTP", () => {
                 method: "PATCH", ...json({ name: "Cora", gifts: [BREAD] }, access)
             });
             expect(response.status).toBe(200);
+            const interaction = await app.request(`/town-characters/${FIRST_ID}/interactions`, {
+                method: "PATCH", ...json({ last_gift_date: TODAY }, access)
+            });
+            expect(interaction.status).toBe(200);
         };
 
         const previous = await app.request("/town-characters", { headers: { Cookie: access } });
         expect(previous.status).toBe(200);
         expect(previous.headers.get("Data-Version")).toBeNull();
-        expect((await previous.json())[0]).toMatchObject({ name: "Ada", gifts: [GIFT] });
+        expect((await previous.json())[0]).toMatchObject({ name: "Ada", gifts: [GIFT], interaction: null });
 
         afterCharactersRead = undefined;
         const current = await app.request("/town-characters", { headers: { Cookie: access } });
         expect(current.headers.get("Data-Version")).toBeNull();
-        expect((await current.json())[0]).toMatchObject({ name: "Cora", gifts: [BREAD_RESPONSE] });
+        expect((await current.json())[0]).toMatchObject({ name: "Cora", gifts: [BREAD_RESPONSE], interaction: { last_gift_date: TODAY, last_talk_date: null } });
     });
 
     it("requires a valid session with the CVZ role for the character listing", async () => {
@@ -316,6 +373,70 @@ describe("Town characters and gifts HTTP", () => {
         const response = await app.request("/town-characters", { headers: { Cookie: admin } });
         expect(response.status).toBe(403);
         expect(await response.json()).toMatchObject({ code: "ACL_PERMISSION_DENIED" });
+    });
+
+    it.each(["PUT", "PATCH"])("requires a CVZ session and trusted origin for interaction writes via %s", async (method) => {
+        const path = `/town-characters/${FIRST_ID}/interactions`;
+        expect((await app.request(path, { method, ...json({ last_gift_date: TODAY }) })).status).toBe(401);
+        const admin = await login("admin");
+        expect((await app.request(path, { method, ...json({ last_gift_date: TODAY }, admin) })).status).toBe(403);
+        const access = await login("cvz");
+        const rejected = await app.request(path, {
+            method, headers: { Cookie: access, Origin: "https://untrusted.example", "Content-Type": "application/json" },
+            body: JSON.stringify({ last_gift_date: TODAY })
+        });
+        expect(rejected.status).toBe(403);
+        expect(await rejected.json()).toMatchObject({ code: "ORIGIN_NOT_ALLOWED" });
+    });
+
+    it("updates only the current user's interaction dates with PATCH and PUT", async () => {
+        const access = await login("cvz");
+        const path = `/town-characters/${SECOND_ID}/interactions`;
+        const first = await app.request(path, { method: "PATCH", ...json({ last_gift_date: TODAY }, access) });
+        expect(first.status).toBe(200);
+        expect(await first.json()).toEqual({ character_id: SECOND_ID, last_gift_date: TODAY, last_talk_date: null });
+
+        vi.setSystemTime(new Date(`${TOMORROW}T00:00:01Z`));
+        const stale = await app.request(path, { method: "PUT", ...json({ last_talk_date: TODAY }, access) });
+        expect(stale.status).toBe(400);
+        expect(await stale.json()).toMatchObject({ details: [{ field: "last_talk_date" }] });
+
+        const second = await app.request(path, { method: "PUT", ...json({ last_talk_date: TOMORROW }, access) });
+        expect(second.status).toBe(200);
+        expect(await second.json()).toEqual({ character_id: SECOND_ID, last_gift_date: TODAY, last_talk_date: TOMORROW });
+        expect(deliveredEvents).toEqual([]);
+    });
+
+    it("keeps two CVZ users' dates separate for the same character", async () => {
+        const cvz = await login("cvz");
+        const manager = await login("manager");
+        const path = `/town-characters/${FIRST_ID}/interactions?userId=${CVZ_ID}`;
+        const response = await app.request(path, { method: "PATCH", ...json({ last_talk_date: TODAY }, manager) });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ character_id: FIRST_ID, last_gift_date: null, last_talk_date: TODAY });
+        const managerList = await app.request("/town-characters", { headers: { Cookie: manager } });
+        expect((await managerList.json())[0].interaction).toEqual({ last_gift_date: null, last_talk_date: TODAY });
+        const cvzList = await app.request("/town-characters", { headers: { Cookie: cvz } });
+        expect((await cvzList.json())[0].interaction).toEqual({ last_gift_date: YESTERDAY, last_talk_date: null });
+    });
+
+    it("rejects empty updates, other users and invalid dates, and reports a missing character", async () => {
+        const access = await login("cvz");
+        const path = `/town-characters/${FIRST_ID}/interactions`;
+        for (const body of [
+            {}, { user_id: ADMIN_ID, last_gift_date: TODAY }, { last_talk_date: "2026-12-11T00:00:00Z" },
+            { last_gift_date: YESTERDAY }, { last_talk_date: TOMORROW },
+            { last_gift_date: null }, { last_gift_date: "2026-02-30" }
+        ]) {
+            const response = await app.request(path, { method: "PATCH", ...json(body, access) });
+            expect(response.status).toBe(400);
+        }
+
+        const missing = await app.request(`/town-characters/${GIFT_ID}/interactions`, {
+            method: "PATCH", ...json({ last_gift_date: TODAY }, access)
+        });
+        expect(missing.status).toBe(404);
+        expect(await missing.json()).toMatchObject({ code: "TOWN_CHARACTER_NOT_FOUND" });
     });
 
     it.each(["manager"])("allows %s to create, update and delete town characters", async (username) => {
@@ -374,8 +495,8 @@ describe("Town characters and gifts HTTP", () => {
         expect(changed.status).toBe(200);
         const listed = await app.request("/town-characters", { headers: { Cookie: access } });
         expect(await listed.json()).toEqual([
-            { ...CHARACTERS[0], gifts: [{ ...GIFT, gems: 3, gold: 10, friendship_points: 30 }] },
-            { ...CHARACTERS[1], gifts: [{ ...GIFT, gems: 3, gold: 10, friendship_points: 60 }] }
+            { ...CHARACTERS[0], gifts: [{ ...GIFT, gems: 3, gold: 10, friendship_points: 30 }], interaction: null },
+            { ...CHARACTERS[1], gifts: [{ ...GIFT, gems: 3, gold: 10, friendship_points: 60 }], interaction: null }
         ]);
 
         expect((await app.request(`/town-characters/${FIRST_ID}`, { method: "PUT", ...json({ gifts: [] }, access) })).status).toBe(200);
@@ -384,7 +505,7 @@ describe("Town characters and gifts HTTP", () => {
         expect((await app.request(`/town-characters/${FIRST_ID}`, { method: "DELETE", headers: { Cookie: access } })).status).toBe(200);
         const afterDelete = await app.request("/town-characters", { headers: { Cookie: access } });
         expect(await afterDelete.json()).toEqual([
-            { ...CHARACTERS[1], gifts: [{ ...GIFT, gems: 3, gold: 10, friendship_points: 60 }] }
+            { ...CHARACTERS[1], gifts: [{ ...GIFT, gems: 3, gold: 10, friendship_points: 60 }], interaction: null }
         ]);
     });
 
@@ -396,7 +517,7 @@ describe("Town characters and gifts HTTP", () => {
         });
         expect(response.status).toBe(500);
         const listed = await app.request("/town-characters", { headers: { Cookie: access } });
-        expect((await listed.json())[0]).toEqual({ ...CHARACTERS[0], gifts: [GIFT] });
+        expect((await listed.json())[0]).toEqual({ ...CHARACTERS[0], gifts: [GIFT], interaction: null });
     });
 
     it.each(["admin", "cvz", "scoped"])("requires both roles for all management routes: %s", async (username) => {
@@ -479,8 +600,8 @@ describe("Town characters and gifts HTTP", () => {
         expect(await response.json()).toEqual({ ...GIFT, friendship_points: 30 });
         const listed = await app.request("/town-characters", { headers: { Cookie: access } });
         expect(await listed.json()).toEqual([
-            { ...CHARACTERS[0], gifts: [{ ...GIFT, friendship_points: 30 }, BREAD_RESPONSE] },
-            { ...CHARACTERS[1], gifts: [{ ...GIFT, friendship_points: 60 }] }
+            { ...CHARACTERS[0], gifts: [{ ...GIFT, friendship_points: 30 }, BREAD_RESPONSE], interaction: null },
+            { ...CHARACTERS[1], gifts: [{ ...GIFT, friendship_points: 60 }], interaction: null }
         ]);
         const invalid = await app.request(`/town-characters/${FIRST_ID}/gifts/${GIFT_ID}`, {
             method, ...json({ friendship_points: 1.5 }, access)
@@ -500,7 +621,7 @@ describe("Town characters and gifts HTTP", () => {
         })).status).toBe(200);
         expect((await app.request(`/gifts/${GIFT_ID}`, { method: "DELETE", headers: { Cookie: access } })).status).toBe(200);
         const listed = await app.request("/town-characters", { headers: { Cookie: access } });
-        expect(await listed.json()).toEqual(CHARACTERS.map((character) => ({ ...character, gifts: [] })));
+        expect(await listed.json()).toEqual(CHARACTERS.map((character) => ({ ...character, gifts: [], interaction: null })));
         const invalid = await app.request(`/town-characters/${FIRST_ID}`, {
             method: "PUT", ...json({ gifts: [{ gift_id: GIFT_ID, friendship_points: 5 }] }, access)
         });
@@ -639,8 +760,8 @@ describe("Town characters and gifts HTTP", () => {
 
         const listed = await app.request("/town-characters", { headers: { Cookie: access } });
         expect(await listed.json()).toEqual([
-            { ...CHARACTERS[0], gifts: [GIFT] },
-            { ...CHARACTERS[1], gifts: [] }
+            { ...CHARACTERS[0], gifts: [GIFT], interaction: null },
+            { ...CHARACTERS[1], gifts: [], interaction: null }
         ]);
     });
 
