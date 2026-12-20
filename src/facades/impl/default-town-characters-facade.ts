@@ -1,3 +1,4 @@
+import { USER_ROLE } from "../../config/constants.js";
 import ApiError from "../../utils/error/api-error.js";
 import API_ERROR from "../../config/errors.js";
 import type { CharacterGiftResponse } from "../../types/character-gifts/character-gifts-model.js";
@@ -7,7 +8,7 @@ import type { SaveCharacterImageParams } from "../../types/character-images/char
 import type { TownCharacterId } from "../../types/town-characters/town-characters-model.js";
 import type TownCharactersFacade from "../town-characters-facade.js";
 import type { SaveTownCharacterGiftsParams, TownCharactersFacadeDependencies } from "../../types/town-characters/default-town-characters-facade.js";
-import type { AddTownCharacterGiftParams, UpdateTownCharacterGiftParams, CreateTownCharacterFacadeParams, DeleteTownCharacterFacadeParams, GetTownCharactersParams, UpdateTownCharacterFacadeParams } from "../../types/town-characters/town-characters-facade.js";
+import type { UpdateTownCharacterInteractionParams, AddTownCharacterGiftParams, UpdateTownCharacterGiftParams, CreateTownCharacterFacadeParams, DeleteTownCharacterFacadeParams, GetTownCharactersParams, UpdateTownCharacterFacadeParams } from "../../types/town-characters/town-characters-facade.js";
 
 const { giftNotFound } = API_ERROR;
 
@@ -21,18 +22,21 @@ export default class DefaultTownCharactersFacade<Transaction> implements TownCha
 
     constructor(private readonly dependencies: TownCharactersFacadeDependencies<Transaction>) {}
 
-    async getAll(_params: GetTownCharactersParams) {
+    async getAll({ authUser }: GetTownCharactersParams) {
         const {
-            readSnapshot, townCharactersService, characterGiftsService, giftsService, townCharactersMapper
+            readSnapshot, townCharactersService, characterGiftsService, giftsService, userCharacterInteractionsService, townCharactersMapper
         } = this.dependencies;
-        const { characters, gifts, characterGifts } = await readSnapshot(async (clientTx) => {
+        const { characters, gifts, characterGifts, interactions } = await readSnapshot(async (clientTx) => {
             const characters = await townCharactersService.getAll({ clientTx });
             const characterIds = characters.map(({ id }) => id);
             const characterGifts = await characterGiftsService.getByCharacters({ characterIds, clientTx });
             const gifts = await giftsService.getByIds({ clientTx, giftIds: characterGifts.map(({ gift_id }) => gift_id) });
-            return { characters, gifts, characterGifts };
+            const interactions = authUser?.roles.includes(USER_ROLE.cvz)
+                ? await userCharacterInteractionsService.getByCharacters({ userId: authUser.id, characterIds, clientTx })
+                : [];
+            return { characters, gifts, characterGifts, interactions };
         });
-        return townCharactersMapper.charactersToDomain({ characters, gifts, characterGifts });
+        return townCharactersMapper.charactersToDomain({ characters, gifts, characterGifts, interactions });
     }
 
     async create({ character: { name, gifts } }: CreateTownCharacterFacadeParams) {
@@ -122,6 +126,11 @@ export default class DefaultTownCharactersFacade<Transaction> implements TownCha
             });
             return townCharactersMapper.giftToDomain({ ...sharedGift, ...relation });
         });
+    }
+
+    updateInteraction({ authUser: { id: userId }, id, data }: UpdateTownCharacterInteractionParams) {
+        const { userCharacterInteractionsService, tx } = this.dependencies;
+        return tx((clientTx) => userCharacterInteractionsService.upsert({ clientTx, userId, characterId: id, data }));
     }
 
     private async saveGifts({ clientTx, characterId, gifts, replace }: SaveTownCharacterGiftsParams<Transaction>): Promise<CharacterGiftResponse[]> {

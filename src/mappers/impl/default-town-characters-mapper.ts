@@ -12,9 +12,12 @@ export default class DefaultTownCharactersMapper {
         return { id, name, friendship_points, gems, gold };
     }
 
-    static charactersToDomain({ characters, gifts, characterGifts }: TownCharactersMapperParams) {
+    static charactersToDomain({ characters, gifts, characterGifts, interactions }: TownCharactersMapperParams) {
         const giftsByCharacter = DefaultTownCharactersMapper.groupGifts(DefaultTownCharactersMapper.giftsToDomain({ gifts, characterGifts }));
-        return characters.map(({ id, name }) => ({ id, name, gifts: giftsByCharacter.get(id) ?? [] }));
+        const interactionsByCharacter = new Map(interactions.map(({ character_id, ...interaction }) => [character_id, interaction]));
+        return characters.map(({ id, name }) => ({
+            id, name, gifts: giftsByCharacter.get(id) ?? [], interaction: interactionsByCharacter.get(id) ?? null
+        }));
     }
 
     static giftsToDomain({ gifts, characterGifts }: TownCharacterGiftsMapperParams) {

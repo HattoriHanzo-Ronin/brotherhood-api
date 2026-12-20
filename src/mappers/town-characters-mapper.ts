@@ -12,12 +12,13 @@ export default interface TownCharactersMapper {
     giftToDomain(gift: CharacterGiftDetails): CharacterGiftResponse;
 
     /**
-     * Maps town characters with their gifts
+     * Maps town characters with gifts and user interaction dates
      *
      * @param params.characters Town character records
      * @param params.gifts Shared gift records
      * @param params.characterGifts Character and gift relations
-     * @returns Town characters with nested gifts
+     * @param params.interactions Authenticated user interaction dates
+     * @returns Town characters with nested gifts and interaction dates
      */
     charactersToDomain(params: TownCharactersMapperParams): TownCharacterResponse[];
 
