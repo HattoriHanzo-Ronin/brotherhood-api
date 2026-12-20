@@ -116,4 +116,29 @@ describe("PostgreSQL socket notifications", () => {
         expect(connect).toHaveBeenCalledOnce();
     });
 
+    it("dispatches shared gift notices through the existing replica channel", async () => {
+        const first = replica();
+        const second = replica();
+        const event = { versions: { gifts: "9223372036854775807" } };
+        const clientTx = { one: vi.fn().mockResolvedValue({}) };
+        try {
+            first.notifications.start();
+            second.notifications.start();
+            await Promise.resolve();
+            await first.notifications.publish({ clientTx, event });
+            expect(first.socketSessionsFacade.notify).not.toHaveBeenCalled();
+            for (const [, [channel, payload]] of clientTx.one.mock.calls) {
+                first.client.emit("notification", { channel, payload });
+                second.client.emit("notification", { channel, payload });
+            }
+
+            expect(first.socketSessionsFacade.notifyVersions).toHaveBeenCalledExactlyOnceWith(event);
+            expect(second.socketSessionsFacade.notifyVersions).toHaveBeenCalledExactlyOnceWith(event);
+            expect(second.socketSessionsFacade.notify).not.toHaveBeenCalled();
+        } finally {
+            await first.notifications.close();
+            await second.notifications.close();
+        }
+    });
+
 });
