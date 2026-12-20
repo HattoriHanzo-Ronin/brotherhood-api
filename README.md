@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -27,13 +27,15 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Authentication | HttpOnly access and refresh cookies, transactional refresh rotation and logout |
 | Users and Roles | HTTP administration and self-service endpoints with ADMIN/CVZ roles, scopes and transactional role writes |
 | Account Linking | Optional primary-account UUIDs and reverse secondary-account identifiers |
-| Transactional Notifications | PostgreSQL LISTEN/NOTIFY distributes committed resource versions to API replicas |
+| Transactional Notifications | PostgreSQL LISTEN/NOTIFY distributes committed user and shared gift versions to API replicas |
 | WebSocket Sessions | Owned sessions, authorized subscriptions, connection limits and heartbeat |
-| Resource Versions | Transaction-bound version reads and change detection for the users resource |
+| Resource Versions | Transaction-bound version reads and change detection for users and shared gifts |
 | Secrets | Database password and separate JWT signing secrets loaded from files and cached in memory |
 | Validation | Shared Zod schemas, UUID validation and reusable validation utilities |
 | Error Handling | Centralized HTTP error responses with diagnostic causes retained internally |
 | Logging | Persistent JSON records organized by UTC month and date |
+| Town Characters | CVZ listing, transactional character/gift relations and public WebP reads |
+| Shared Gifts | Catalog CRUD with ADMIN and CVZ, independent friendship points per character and transactional version notifications |
 | Image Storage | Shared file-storage contract, atomic replacement and WebP container validation |
 | Log Browsing | Private date listings, filtered pages, conditional ETags and local WebSocket change notices |
 | Diagnostics | Error serialization, cause chains and sensitive-data redaction |
@@ -135,7 +137,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing and shared image storage. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints and versioned gift listings and notifications. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -152,18 +154,18 @@ Database models are added with their owning modules; the data-version model is a
 
 ## Resource Version Tracking
 
-The data-version model, service and facade read from the existing `data_versions` table. The database must provide resource identifiers and non-null versions, including a row with `id = 'users'`. Initial rows and version increments are managed by the database schema and its update rules.
+The data-version model, service and facade read from the existing `data_versions` table. The database must provide resource identifiers and non-null versions, including rows with `id = 'users'` and `id = 'gifts'`. Initial rows and version increments are managed by the database schema and its update rules.
 
 | Operation | Result |
 | --- | --- |
 | `getById({ id, clientTx })` | `{ version }` read through the supplied transaction |
-| `getChanged({ clientTx })` | A map containing the supported versions changed in that transaction, such as `{ users: "42" }` |
+| `getChanged({ clientTx })` | A map containing the supported versions changed in that transaction, such as `{ users: "42", gifts: "8" }` |
 
-Versions are selected as PostgreSQL text and remain strings through the service and facade, preserving BIGINT values beyond JavaScript's safe integer range. The facade currently exposes only the `users` resource in change maps; rows for other resources are ignored. If no supported resource changed, the map is empty.
+Versions are selected as PostgreSQL text and remain strings through the service and facade, preserving BIGINT values beyond JavaScript's safe integer range. The facade exposes `users` and `gifts` in change maps; rows for other resources are ignored. If no supported resource changed, the map is empty.
 
 PostgreSQL change detection compares each version row's `xmin` with the transaction ID returned by `pg_current_xact_id_if_assigned()`. Callers supply the transaction client so version reads can share the same transaction or read snapshot as their associated data.
 
-`server-postgres.ts` constructs the model, service and facade. The users listing returns its snapshot version in the `Data-Version` header. User writes now queue their changed versions in the same PostgreSQL transaction; listeners deliver them after commit.
+`server-postgres.ts` constructs the model, service and facade. The users listing returns its snapshot version in the `Data-Version` header. The gift listing returns `{ version, data }` in JSON. User and gift writes queue their changed versions in the same PostgreSQL transaction; listeners deliver them after commit.
 
 ## Authentication
 
@@ -217,7 +219,7 @@ The external database must provide `users`, `user_roles` and the `user_role_enum
 | `POST /socket-sessions/:id/refresh` | Refreshes an owned subscribed session using the current access cookie and returns `{ id, expiresAt }` |
 | `DELETE /socket-sessions/:id` | Closes an owned session and returns `204` |
 
-These routes require the access cookie and the configured origin check. An authenticated user can create a session, but subscription permissions are checked separately: the currently supported entity is `users`, which requires the `ADMIN` role.
+These routes require the access cookie and the configured origin check. An authenticated user can create a session, but subscription permissions are checked separately: `users` requires the `ADMIN` role, `logs` requires the `ADMIN` role and `ADMIN` scope, and `gifts` requires both `ADMIN` and `CVZ` roles.
 
 Connect to `/events/<session-id>` using `ws` or `wss` according to the deployment. The WebSocket handshake requires the access cookie and an `Origin` matching `APP_ORIGIN`. Send one text message such as `{ "entities": ["users"] }`; the server acknowledges with `{ "subscribed": ["users"] }`. Invalid subscriptions produce an error message and close the connection. The maximum WebSocket payload is 4096 bytes. Entity-version notifications have the shape `{ "entity": "users", "version": "42" }`.
 
@@ -227,15 +229,15 @@ A session belongs to its creator and accepts one connection. Pending sessions co
 
 The gateway sends a ping every 30 seconds and terminates connections that do not answer within `SOCKET_PING_TIMEOUT`. Disconnects and expiry remove the session. Unexpected gateway and delivery failures produce diagnostic logs without routine connection monitoring.
 
-User creation, updates and deletion publish changed resource versions transactionally. Each PostgreSQL listener forwards committed events to its local WebSocket subscribers.
+User and gift creation, updates and deletion publish changed resource versions transactionally. Each PostgreSQL listener forwards committed events to its local WebSocket subscribers.
 
 ## PostgreSQL Notifications
 
-User creation, updates (including roles and password changes) and successful deletion read the changed `data_versions` rows through the write transaction and execute `pg_notify` on that same client. PostgreSQL delivers notifications after commit; rolled-back writes do not generate committed notifications. Empty version maps are skipped.
+User creation, updates (including roles and password changes), gift catalog writes and successful deletion read the changed `data_versions` rows through the write transaction and execute `pg_notify` on that same client. PostgreSQL delivers notifications after commit; rolled-back writes do not generate committed notifications. Empty version maps are skipped.
 
-Each process opens a dedicated PostgreSQL connection and listens on `brotherhood_api_socket_events_v1`. API replicas must use the same database and access JWT secret. The publisher encrypts and authenticates event payloads with AES-256-GCM using a key derived from that secret and the channel name. Listeners validate decoded events before forwarding their versions to local subscribers. No new environment variable or table is introduced.
+Each process opens a dedicated PostgreSQL connection and listens on `brotherhood_api_socket_events_v1`. API replicas must use the same database and access JWT secret. The publisher encrypts and authenticates event payloads with AES-256-GCM using a key derived from that secret and the channel name. Listeners validate decoded events before forwarding user and gift versions to local subscribers. No new environment variable or table is introduced.
 
-If the listener loses its connection, it retries every five seconds. After each successful LISTEN, including startup, the process closes its existing socket sessions so clients reconnect, subscribe again and reload their lists. Notifications are transient; they are not a durable queue or a replacement for reading the current list and its `Data-Version`.
+If the listener loses its connection, it retries every five seconds. After each successful LISTEN, including startup, the process closes its existing socket sessions so clients reconnect, subscribe again and reload their lists. Notifications are transient; they are not a durable queue or a replacement for reading the current list and its version: the `Data-Version` header for users, or the JSON `version` field for gifts.
 
 WebSocket sessions and limits remain local to each process. Route `/socket-sessions`, its subroutes and `/events/:id` to the same replica using affinity, including the upgrade request. Other HTTP operations may use any replica: committed database notifications reach all active listeners. A replica failover requires a new socket session and a list reload.
 
@@ -313,7 +315,7 @@ Log browsing and its watcher are local to the API process and its configured fil
 
 ## Shared Image Storage
 
-`IMG_DIR` configures the image root directory. This module supplies the shared infrastructure; entity image routes and their composition are introduced with town characters and battle cats in subsequent modules.
+`IMG_DIR` configures the image root directory. This module supplies the shared infrastructure; town-character image routes are connected now, and battle-cat integration follows in its own module.
 
 `ImageStorage` defines get, save and delete operations. `FileImageStorage` receives an entity-specific directory and maximum readable file size. On the first save it creates missing directories recursively, writes a temporary file beside the destination and renames it to replace the previous image. Files use the canonical entity identifier as their name without an extension. Each entity receives its own subdirectory, so identical identifiers remain independent.
 
@@ -323,7 +325,55 @@ Reads return null for missing files and symbolic links, and reject non-regular o
 
 `DefaultCharacterImagesService` delegates storage operations and checks the format when reading. A missing image produces the entity-specific `404` supplied through its dependencies; an invalid stored image raises an unexpected error for diagnosis. The storage component handles bytes independently of entity existence and access permissions, which remain the responsibility of the consuming entity's endpoints and facade.
 
-No image endpoint, database table or new dependency is added by this module. The root path is validated as configuration here; its filesystem directories are created when the consuming storage saves an image.
+The town-character endpoints use this storage through the shared image service. The root path is validated as configuration; its filesystem directories are created when storage first saves an image.
+
+## Shared Gifts
+
+The shared catalog is managed through its own controller, facade, service and model. All catalog routes require an access cookie and **both `ADMIN` and `CVZ` roles**. Having only one role, or an administrative scope without both roles, is insufficient. Mutations also check the configured origin and accept JSON bodies up to 16 KiB.
+
+| Method and route | Contract |
+| --- | --- |
+| `GET /gifts` | Returns `{ version, data }`, with the shared catalog ordered by name and its version read from the same transaction snapshot |
+| `POST /gifts` | Receives `{ name, gems?, gold? }`; returns the created gift with `201` |
+| `PATCH /gifts/:id` and `PUT /gifts/:id` | Partial update of name, gems or gold; returns the updated gift |
+| `DELETE /gifts/:id` | Deletes the shared gift and its character associations; returns `{ id }` |
+
+A gift contains `id`, unique `name`, nullable `gems` and nullable `gold`. Creation defaults omitted costs to null. Updates preserve omitted fields and accept explicit null to clear a cost; empty updates are rejected. Friendship points do not belong to this endpoint. Changes to a shared gift are visible through every associated character without changing their individual points.
+
+Duplicate names return `409 GIFT_NAME_ALREADY_EXISTS`; unknown gifts return `404 GIFT_NOT_FOUND`. Deletion does not delete any characters. The database must provide the cascading gift foreign key described below.
+
+Catalog changes emit `{ "entity": "gifts", "version": "42" }` through the existing WebSocket connection. Subscribe to `gifts` in the initial subscription message; it requires both ADMIN and CVZ, just like catalog HTTP access. A notice means clients should reload `GET /gifts`, and refresh any displayed shared gift fields in characters over HTTP. The database must provide a `gifts` row in `data_versions` and a statement trigger on `gifts` that increments it after INSERT, UPDATE or DELETE, using the same mechanism as users. Character associations do not increment the shared catalog version. Publishing uses the existing PostgreSQL notification channel and write transaction, so failed catalog writes do not publish committed notices.
+
+Keep the gift list and its version together in the client cache. Versions remain strings; compare them without converting to JavaScript numbers. If a gift socket version differs from the cached one, reload the catalog and any displayed shared gift fields in characters. Include `gifts` in the connection's initial subscription message and reload after subscription confirmation or reconnection to cover missed events. Mutations still return a gift or deleted identifier rather than a version, so invalidate the catalog after HTTP success even if no socket notice arrives.
+
+Adding a relation with `POST /town-characters/:id/gifts` does not replace the character's selection or overwrite existing points. A duplicate pair returns `409 CHARACTER_GIFT_ALREADY_EXISTS`; clients can refresh the character list and show that the gift is already associated. Concurrent insertions are guarded by the composite key and an atomic insert. Existing PUT/PATCH collection updates retain replacement/upsert semantics. Duplicate character names retain `409 TOWN_CHARACTER_NAME_ALREADY_EXISTS`. Character and relation writes do not emit catalog notices.
+
+## Town Characters and Gift Relations
+
+| Method and route | Access and response |
+| --- | --- |
+| `GET /town-characters` | Access cookie and `CVZ` role; returns characters with nested gifts |
+| `POST /town-characters` | Both `ADMIN` and `CVZ`; receives `{ name, gifts }` and returns `201` |
+| `PATCH /town-characters/:id` and `PUT /town-characters/:id` | Both roles; partial name or gift-list update |
+| `POST /town-characters/:id/gifts` | Both roles; adds one existing gift with `{ gift_id, friendship_points }`; returns `201` or `409 CHARACTER_GIFT_ALREADY_EXISTS` |
+| `PATCH /town-characters/:id/gifts/:giftId` and `PUT /town-characters/:id/gifts/:giftId` | Both roles; receives `{ friendship_points }` and corrects that existing relation only |
+| `DELETE /town-characters/:id` | Both roles; deletes the character and returns `{ id }` |
+| `GET /town-characters/:id/image` | Public; returns the existing character's WebP image |
+| `PATCH /town-characters/:id/image` and `PUT /town-characters/:id/image` | Both roles; raw `image/webp` up to 5 MiB; returns `204` |
+
+All character and image writes require **both roles at once**, an access cookie and the origin check. Character JSON bodies are limited to 16 KiB. Town-character listing still requires only CVZ, while image reading remains public.
+
+Creation requires the gift array, which may be empty. Each entry is `{ gift_id, friendship_points }`, referencing an existing gift UUID and supplying integer points for that character. Duplicate gift IDs are rejected, including UUIDs that differ only by letter case. Names and costs must be created or changed through `/gifts`; character requests cannot create or edit shared gift definitions.
+
+Character and relation writes share one transaction. Omitting gifts during update preserves the current list; supplying it replaces that character's associations, and an empty array clears them. The specific relation endpoint updates only its points, preserving the other relations and the shared name and costs. It returns the nested gift representation and reports `404 CHARACTER_GIFT_NOT_FOUND` if that gift is not associated with the character. Unknown characters have their existing distinct 404 error. Unknown gift references in a submitted list return `404 GIFT_NOT_FOUND`.
+
+Responses still include `{ id, name, friendship_points, gems, gold }` for each nested gift. The gift id is shared across characters; points belong to the relation, so one gift may grant 30 points to one character and 60 to another. Listing reads characters, relations and shared gifts in one snapshot, without Data-Version or character WebSocket notifications.
+
+Images use `<IMG_DIR>/character-images/<canonical-id>` without an extension. UUIDs and character existence are checked; upload locks the existing row before writing. Reading returns no-store and nosniff. Deleting a character commits the database deletion before removing its image; cleanup failures are logged without undoing that deletion.
+
+The external database provides `town_characters` with a unique name, `gifts` with its unique name and costs, and `character_gifts` with only `character_id`, `gift_id` and `friendship_points`. The relation has composite primary key `(character_id, gift_id)` and cascading foreign keys to both parent tables. Deleting or clearing a character's associations retains shared gifts; deleting a gift removes its associations. The API does not create these tables.
+
+User interaction dates and their update endpoint remain part of the next module.
 
 ## Project Structure
 
@@ -339,6 +389,9 @@ src/
     models/
         impl/
             postgres/
+                character-gifts/
+                gifts/
+                town-characters/
                 data-versions/
                 refresh-tokens/
                 user-roles/
@@ -352,6 +405,9 @@ src/
         app/
         auth/
         character-images/
+        character-gifts/
+        gifts/
+        town-characters/
         config/
         data-versions/
         express/
@@ -426,7 +482,8 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Transactional notifications across API replicas
 - [x] Log browsing and real-time subscriptions
 - [x] Shared WebP image storage
-- [ ] Town characters, gifts and daily interactions
+- [x] Town characters and gifts
+- [ ] Daily character interactions
 - [ ] Battle cats and skills
 
 ## License
