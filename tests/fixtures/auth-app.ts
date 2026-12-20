@@ -1,3 +1,4 @@
+import CvzEventsController from "../../src/controllers/cvz-events-controller.js";
 import SquadCatSkinsController from "../../src/controllers/squad-cat-skins-controller.js";
 import GiftsController from "../../src/controllers/gifts-controller.js";
 import type { SocketNotificationEvent } from "../../src/types/socket-sessions/socket-notifications-publisher.js";
@@ -93,7 +94,8 @@ export async function createAuthTestApp(
     }),
     squadCatSkinsController = new SquadCatSkinsController({
         squadCatSkinsFacade: { getImage: vi.fn(), saveImage: vi.fn(), getAll: async () => [], create: vi.fn(), update: vi.fn(), delete: vi.fn() }
-    })
+    }),
+    cvzEventsController = new CvzEventsController({ cvzEventsFacade: { getAll: async () => [], create: vi.fn(), update: vi.fn() } })
 ) {
     let state: TestTransaction = {
         users: new Map([
@@ -271,6 +273,7 @@ export async function createAuthTestApp(
     });
     const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
     const app = createApp({
+        cvzEventsController,
         giftsController,
         squadCatsController,
         squadCatSkinsController,
