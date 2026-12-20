@@ -1,6 +1,10 @@
 import type { ITask } from "pg-promise";
 import type UserCharacterInteractionsModel from "../../../user-character-interactions-model.js";
-import type { UpsertUserCharacterInteractionParams, UserCharacterInteraction, UserCharacterInteractionsByCharactersParams } from "../../../../types/user-character-interactions/user-character-interactions-model.js";
+import type {
+    UpsertUserCharacterInteractionParams,
+    UserCharacterInteraction,
+    UserCharacterInteractionsByCharactersParams
+} from "../../../../types/user-character-interactions/user-character-interactions-model.js";
 import USER_CHARACTER_INTERACTIONS_COLUMNS from "./columns.js";
 
 const { basicInfo, insert } = USER_CHARACTER_INTERACTIONS_COLUMNS;

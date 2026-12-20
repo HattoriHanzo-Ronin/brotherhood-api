@@ -1,6 +1,9 @@
 import type UserCharacterInteractionsService from "../user-character-interactions-service.js";
 import type { UserCharacterInteractionsServiceDependencies } from "../../types/user-character-interactions/default-user-character-interactions-service.js";
-import type { UpsertUserCharacterInteractionParams, UserCharacterInteractionsByCharactersParams } from "../../types/user-character-interactions/user-character-interactions-model.js";
+import type {
+    UpsertUserCharacterInteractionParams,
+    UserCharacterInteractionsByCharactersParams
+} from "../../types/user-character-interactions/user-character-interactions-model.js";
 
 /**
  * Default user character interactions service

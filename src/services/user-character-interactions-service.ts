@@ -1,4 +1,8 @@
-import type { UpsertUserCharacterInteractionParams, UserCharacterInteraction, UserCharacterInteractionsByCharactersParams } from "../types/user-character-interactions/user-character-interactions-model.js";
+import type {
+    UpsertUserCharacterInteractionParams,
+    UserCharacterInteraction,
+    UserCharacterInteractionsByCharactersParams
+} from "../types/user-character-interactions/user-character-interactions-model.js";
 
 export default interface UserCharacterInteractionsService<Transaction> {
     /**
