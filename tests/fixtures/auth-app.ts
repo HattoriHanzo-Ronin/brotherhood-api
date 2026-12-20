@@ -1,3 +1,4 @@
+import SquadCatSkinsController from "../../src/controllers/squad-cat-skins-controller.js";
 import GiftsController from "../../src/controllers/gifts-controller.js";
 import type { SocketNotificationEvent } from "../../src/types/socket-sessions/socket-notifications-publisher.js";
 import { SOCKET_DEFAULTS } from "../../src/config/constants.js";
@@ -13,6 +14,7 @@ import SocketEventsGateway from "../../src/utils/gateways/impl/socket-events-gat
 import LogsController from "../../src/controllers/logs-controller.js";
 import DefaultLogsFacade from "../../src/facades/impl/default-logs-facade.js";
 import DefaultLogsService from "../../src/services/impl/default-logs-service.js";
+import SquadCatsController from "../../src/controllers/squad-cats-controller.js";
 import AuthController from "../../src/controllers/auth-controller.js";
 import TownCharactersController from "../../src/controllers/town-characters-controller.js";
 import UsersController from "../../src/controllers/users-controller.js";
@@ -85,7 +87,13 @@ export async function createAuthTestApp(
             saveImage: vi.fn()
         }
     }),
-    giftsController = new GiftsController({ giftsFacade: { getAll: async () => ({ version: "1", data: [] }), create: vi.fn(), update: vi.fn(), delete: vi.fn() } })
+    giftsController = new GiftsController({ giftsFacade: { getAll: async () => ({ version: "1", data: [] }), create: vi.fn(), update: vi.fn(), delete: vi.fn() } }),
+    squadCatsController = new SquadCatsController({
+        squadCatsFacade: { getImage: vi.fn(), saveImage: vi.fn(), getAll: async () => [], create: vi.fn(), update: vi.fn(), delete: vi.fn() }
+    }),
+    squadCatSkinsController = new SquadCatSkinsController({
+        squadCatSkinsFacade: { getImage: vi.fn(), saveImage: vi.fn(), getAll: async () => [], create: vi.fn(), update: vi.fn(), delete: vi.fn() }
+    })
 ) {
     let state: TestTransaction = {
         users: new Map([
@@ -264,6 +272,8 @@ export async function createAuthTestApp(
     const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
     const app = createApp({
         giftsController,
+        squadCatsController,
+        squadCatSkinsController,
         logsController: new LogsController({ logsFacade }),
         authController: new AuthController({ authFacade, secure: true, lifetimes: TOKEN_LIFETIMES }),
         usersController: new UsersController({ usersFacade }),
