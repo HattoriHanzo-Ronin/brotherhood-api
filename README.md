@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, squad cats with skills and persistent skins, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -36,6 +36,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Logging | Persistent JSON records organized by UTC month and date |
 | Town Characters | CVZ listing, transactional character/gift relations and public WebP reads |
 | Character Interactions | Per-user gift/talk dates, self-service updates and schema validation against the current UTC day |
+| Squad Cats | CVZ listing, transactional skills and named skins with independent WebP images |
 | Shared Gifts | Catalog CRUD with ADMIN and CVZ, independent friendship points per character and transactional version notifications |
 | Image Storage | Shared file-storage contract, atomic replacement and WebP container validation |
 | Log Browsing | Private date listings, filtered pages, conditional ETags and local WebSocket change notices |
@@ -138,7 +139,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, and versioned gift listings and notifications. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, versioned gift listings and notifications, squad-cat skill replacement, skin persistence, role combinations and image cleanup. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -316,7 +317,7 @@ Log browsing and its watcher are local to the API process and its configured fil
 
 ## Shared Image Storage
 
-`IMG_DIR` configures the image root directory. This module supplies the shared infrastructure; town-character image routes are connected now, and battle-cat integration follows in its own module.
+`IMG_DIR` configures the image root directory. Town characters, squad cats and squad cat skins reuse this storage through the same image service, with a separate directory for each entity.
 
 `ImageStorage` defines get, save and delete operations. `FileImageStorage` receives an entity-specific directory and maximum readable file size. On the first save it creates missing directories recursively, writes a temporary file beside the destination and renames it to replace the previous image. Files use the canonical entity identifier as their name without an extension. Each entity receives its own subdirectory, so identical identifiers remain independent.
 
@@ -391,6 +392,53 @@ The facade reads interactions together with characters, shared gifts and relatio
 
 The external `user_character_interactions` table must provide user_id, character_id, last_gift_date and last_talk_date, a composite primary key `(user_id, character_id)` and cascading foreign keys to users and town_characters. The API does not create its schema. Interaction writes do not publish WebSocket notices or change gift versions; refresh the character list over HTTP or apply the returned dates to that character after a successful update.
 
+## Squad Cats
+
+`GET /squad-cats` requires CVZ and returns cats with their skills and skins. POST, PUT/PATCH and DELETE require both ADMIN and CVZ roles. The module uses squad-cats routes and names throughout, including squad_cats, squad_cat_skills and squad_cat_rarity in PostgreSQL.
+
+| Method and route | Contract |
+| --- | --- |
+| GET /squad-cats | CVZ; returns an array with each cat's skills and skins |
+| POST /squad-cats | Both ADMIN and CVZ; receives cat data and skills, returning 201 |
+| PUT/PATCH /squad-cats/:id | Both roles; partial cat update and optional full skill replacement |
+| DELETE /squad-cats/:id | Both roles; deletes the cat and its skills and skins, returning `{ id }` |
+
+Creation receives name, rarity, attack, attack_speed, critical_chance, attack_range and skills. Rarities are COMMON, RARE, EPIC, LEGENDARY and MYTHIC. Each skill requires name and cooldown and accepts the optional effects defined in squad_cat_skills. Omitted effects are stored as null, null effects are omitted from responses and zero values are retained. Decimal fields are JSON numbers with up to two decimal places and the PostgreSQL column limits.
+
+Omitting skills during an update preserves them. Supplying the array replaces the collection, and [] removes all skills. A skill retaining its name keeps its UUID. The facade saves cats and skills transactionally. The external database must provide squad_cats, squad_cat_skills and the squad_cat_rarity type.
+
+GET /squad-cats/:id/image is public. PUT/PATCH on that path require both ADMIN and CVZ, accept raw image/webp up to 5 MiB and return 204. The API checks that the cat exists and stores its image under IMG_DIR/squad-cat-images/<id>. Deletion removes the image. Both character entities share ImageStorage. Startup creates character-images, squad-cat-images and squad-cat-skin-images below IMG_DIR if necessary.
+
+## Squad Cat Skins
+
+Each skin has its own UUID and belongs to one squad cat through cat_id. Multiple skins are allowed per cat. The stored fields are id, cat_id, name and attack_percentage; names are unique within each cat. A percentage of 15 means a 15% attack bonus, without changing the cat's stored base attack. Zero is retained. The API stores only this bonus; it does not select or equip a skin for a user.
+
+| Method and route | Contract |
+| --- | --- |
+| GET /squad-cat-skins | ADMIN and CVZ; returns an array with each skin's id, cat_id, name and attack_percentage |
+| POST /squad-cat-skins | Both roles; receives `{ cat_id, name, attack_percentage }`; returns the persisted skin with 201 |
+| PUT/PATCH /squad-cat-skins/:id | Both roles; partial update of name and attack_percentage; returns the updated skin |
+| DELETE /squad-cat-skins/:id | Both roles; removes metadata and its image, returning `{ id }` |
+| GET /squad-cat-skins/:id/image | Public; returns the WebP image of an existing skin |
+| PUT/PATCH /squad-cat-skins/:id/image | Both roles; raw image/webp up to 5 MiB; returns 204 |
+
+Metadata requests use JSON up to 16 KiB, and mutations validate the configured origin. Names are trimmed, non-empty, at most 100 characters and preserve case. attack_percentage is a number from 0 to 999.99 with at most two decimal places. Empty updates, nulls and additional fields are rejected. The owning cat is fixed after creation; cat_id is not an update field.
+
+Create the metadata first, obtain the returned skin id and upload its image to `/squad-cat-skins/:id/image`. The API checks that the cat exists when creating the skin and that the persisted skin exists before reading or writing its image. Images are stored under `<IMG_DIR>/squad-cat-skin-images/<skin-id>` without an extension. Changing a skin's name or percentage keeps its id and image path. Image reads are public and use no-store and nosniff.
+
+The squad-cat listing includes `skins: [{ id, name, attack_percentage }]` alongside skills, using the same read snapshot. Skins are managed through their own endpoints, rather than edited inside the cat request. A cat without skins returns an empty array. Deleting a cat cascades the skin records and cleans its main image and all collected skin images after the transaction commits. A cleanup failure is logged with the affected identifiers while the committed deletion remains successful.
+
+The external table must be named squad_cat_skins and provide:
+
+| Column | Type and contract |
+| --- | --- |
+| id | UUID primary key, generated by the database |
+| cat_id | UUID NOT NULL; foreign key to squad_cats(id), ON DELETE CASCADE |
+| name | VARCHAR(100) NOT NULL |
+| attack_percentage | NUMERIC(5,2) NOT NULL; validated by the API in the range above |
+
+The unique constraint `(cat_id, name)` is named squad_cat_skins_cat_id_name_key and the foreign key is squad_cat_skins_cat_id_fkey. They map to `409 SQUAD_CAT_SKIN_NAME_ALREADY_EXISTS` and `404 SQUAD_CAT_NOT_FOUND`. Unknown skins return `404 SQUAD_CAT_SKIN_NOT_FOUND`; a persisted skin without an image returns `404 SQUAD_CAT_SKIN_IMAGE_NOT_FOUND`. The API does not create or rename database tables, enum types, constraints or existing image volumes; deploy the corresponding squad names and schema separately. These cat and skin endpoints do not publish WebSocket notices or require data_versions rows.
+
 ## Project Structure
 
 ```text
@@ -405,6 +453,9 @@ src/
     models/
         impl/
             postgres/
+                squad-cat-skills/
+                squad-cat-skins/
+                squad-cats/
                 character-gifts/
                 gifts/
                 town-characters/
@@ -419,6 +470,9 @@ src/
     services/
         impl/
     types/
+        squad-cat-skills/
+        squad-cat-skins/
+        squad-cats/
         app/
         auth/
         character-images/
@@ -501,8 +555,8 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Log browsing and real-time subscriptions
 - [x] Shared WebP image storage
 - [x] Town characters and gifts
-- [ ] Daily character interactions
-- [ ] Battle cats and skills
+- [x] Daily character interactions
+- [x] Squad cats, skills and persistent skins
 
 ## License
 
