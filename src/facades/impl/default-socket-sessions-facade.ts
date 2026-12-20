@@ -54,7 +54,8 @@ export default class DefaultSocketSessionsFacade<Socket> implements SocketSessio
     }
 
     notifyVersions({ versions }: SocketSessionsVersionsNotification) {
-        for (const entity of [SOCKET_ENTITY.users] as const) {
+        const { users, gifts } = SOCKET_ENTITY;
+        for (const entity of [users, gifts] as const) {
             const version = versions[entity];
             if (version !== undefined) {
                 this.notify({ entity, version });

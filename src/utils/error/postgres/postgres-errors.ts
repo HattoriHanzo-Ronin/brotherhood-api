@@ -2,7 +2,7 @@ import { DatabaseError } from "pg-protocol";
 import API_ERROR from "../../../config/errors.js";
 import ApiError from "../api-error.js";
 
-const { userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken } = API_ERROR;
+const { userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken, townCharacterNameAlreadyExists, giftNameAlreadyExists } = API_ERROR;
 
 /**
  * Translates PostgreSQL constraint errors
@@ -77,5 +77,46 @@ export default class PostgresErrors {
                 cause: error
             }
         ]);
+    }
+
+    /**
+     * Translates town character constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static townCharacters(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        const { code, constraint } = error;
+        ApiError.handle([
+            {
+                condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "town_characters_name_key",
+                message: "El nombre del personaje ya está en uso",
+                status: 409,
+                apiError: townCharacterNameAlreadyExists,
+                cause: error
+            }
+        ]);
+    }
+
+    /**
+     * Translates shared gift constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static gifts(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        ApiError.handle([{
+            condition: error.code === PostgresErrors.UNIQUE_VIOLATION && error.constraint === "gifts_name_key",
+            message: "El nombre del regalo ya está en uso",
+            status: 409,
+            apiError: giftNameAlreadyExists,
+            cause: error
+        }]);
     }
 }

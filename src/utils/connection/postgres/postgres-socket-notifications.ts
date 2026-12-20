@@ -8,6 +8,8 @@ import type { PublishSocketNotificationParams, SocketNotificationEvent } from ".
 import type { PostgresNotification, PostgresNotificationAttempt, PostgresNotificationConnection, PostgresSocketNotificationsDependencies } from "../../../types/utils/postgres-socket-notifications.js";
 import Logger from "../../logger/logger.js";
 
+const { users, gifts } = SOCKET_ENTITY;
+
 /**
  * Publishes transactional socket notifications and listens on a dedicated PostgreSQL connection
  *
@@ -19,7 +21,9 @@ export default class PostgresSocketNotifications implements SocketNotificationsP
     private static readonly RETRY_DELAY = 5_000;
     private static readonly NONCE_LENGTH = 12;
     private static readonly TAG_LENGTH = 16;
-    private static readonly EVENT_SCHEMA = z.strictObject({ versions: z.partialRecord(z.literal(SOCKET_ENTITY.users), z.string()) });
+    private static readonly EVENT_SCHEMA = z.strictObject({
+        versions: z.partialRecord(z.enum([users, gifts]), z.string())
+    });
 
     private readonly key: Buffer;
     private attempt?: PostgresNotificationAttempt;
@@ -31,7 +35,7 @@ export default class PostgresSocketNotifications implements SocketNotificationsP
     }
 
     async publish({ clientTx, event }: PublishSocketNotificationParams<Pick<ITask<unknown>, "one">>) {
-        if ("versions" in event && Object.keys(event.versions).length === 0) {
+        if (Object.keys(event.versions).length === 0) {
             return;
         }
 

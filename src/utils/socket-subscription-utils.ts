@@ -15,8 +15,13 @@ export default class SocketSubscriptionUtils {
      * @returns Whether every requested entity is authorized
      */
     static canSubscribe({ authUser: { roles, scope }, entities }: SocketSubscriptionPermissionParams): boolean {
+        const { admin, cvz } = USER_ROLE;
         return entities.every((entity) => {
-            return roles.includes(SOCKET_ROLES[entity]) && (entity !== SOCKET_ENTITY.logs || scope?.includes(USER_ROLE.admin));
+            if (entity === SOCKET_ENTITY.gifts) {
+                return roles.includes(admin) && roles.includes(cvz);
+            }
+
+            return roles.includes(SOCKET_ROLES[entity]) && (entity !== SOCKET_ENTITY.logs || scope?.includes(admin));
         });
     }
 }

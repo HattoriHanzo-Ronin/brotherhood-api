@@ -26,6 +26,13 @@ const API_ERROR = Object.freeze({
     socketSessionInvalid: "SOCKET_SESSION_INVALID",
     socketSessionNotFound: "SOCKET_SESSION_NOT_FOUND",
     unsupportedCharacterImageType: "UNSUPPORTED_CHARACTER_IMAGE_TYPE",
+    giftNotFound: "GIFT_NOT_FOUND",
+    giftNameAlreadyExists: "GIFT_NAME_ALREADY_EXISTS",
+    characterGiftAlreadyExists: "CHARACTER_GIFT_ALREADY_EXISTS",
+    characterGiftNotFound: "CHARACTER_GIFT_NOT_FOUND",
+    townCharacterImageNotFound: "TOWN_CHARACTER_IMAGE_NOT_FOUND",
+    townCharacterNotFound: "TOWN_CHARACTER_NOT_FOUND",
+    townCharacterNameAlreadyExists: "TOWN_CHARACTER_NAME_ALREADY_EXISTS"
 } as const);
 
 export default API_ERROR;

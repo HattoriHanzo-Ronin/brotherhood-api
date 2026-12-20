@@ -1,18 +1,30 @@
+import GiftsController from "./controllers/gifts-controller.js";
+import DefaultGiftsFacade from "./facades/impl/default-gifts-facade.js";
+import DefaultGiftsModel from "./models/impl/postgres/gifts/default-gifts-model.js";
+import DefaultGiftsService from "./services/impl/default-gifts-service.js";
+import { mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import pgPromise, { type ITask } from "pg-promise";
 import createApp from "./app.js";
+import API_ERROR from "./config/errors.js";
+import { CHARACTER_IMAGE_MAX_BYTES } from "./config/character-images.js";
 import ENV from "./config/environment.js";
 import LOG_EVENT from "./config/log-events.js";
 import SECRETS from "./config/secrets.js";
 import AuthController from "./controllers/auth-controller.js";
 import LogsController from "./controllers/logs-controller.js";
+import TownCharactersController from "./controllers/town-characters-controller.js";
 import UsersController from "./controllers/users-controller.js";
 import DefaultAuthFacade from "./facades/impl/default-auth-facade.js";
 import DefaultLogsFacade from "./facades/impl/default-logs-facade.js";
+import DefaultTownCharactersFacade from "./facades/impl/default-town-characters-facade.js";
 import DefaultUserRolesFacade from "./facades/impl/default-user-roles-facade.js";
 import DefaultUsersFacade from "./facades/impl/default-users-facade.js";
+import DefaultTownCharactersMapper from "./mappers/impl/default-town-characters-mapper.js";
 import DefaultUserRolesMapper from "./mappers/impl/default-user-roles-mapper.js";
 import DefaultUsersMapper from "./mappers/impl/default-users-mapper.js";
+import DefaultCharacterGiftsModel from "./models/impl/postgres/character-gifts/default-character-gifts-model.js";
 import DefaultDataVersionsModel from "./models/impl/postgres/data-versions/default-data-versions-model.js";
 import DefaultDataVersionsService from "./services/impl/default-data-versions-service.js";
 import DefaultDataVersionsFacade from "./facades/impl/default-data-versions-facade.js";
@@ -21,21 +33,26 @@ import DefaultSocketSessionsFacade from "./facades/impl/default-socket-sessions-
 import SocketSessionsController from "./controllers/socket-sessions-controller.js";
 import SocketEventsGateway from "./utils/gateways/impl/socket-events-gateway.js";
 import DefaultRefreshTokensModel from "./models/impl/postgres/refresh-tokens/default-refresh-tokens-model.js";
+import DefaultTownCharactersModel from "./models/impl/postgres/town-characters/default-town-characters-model.js";
 import DefaultUsersModel from "./models/impl/postgres/users/default-users-model.js";
 import DefaultUserRolesModel from "./models/impl/postgres/user-roles/default-user-roles-model.js";
+import DefaultCharacterImagesService from "./services/impl/default-character-images-service.js";
+import DefaultCharacterGiftsService from "./services/impl/default-character-gifts-service.js";
 import DefaultLogsService from "./services/impl/default-logs-service.js";
 import DefaultRefreshTokensService from "./services/impl/default-refresh-tokens-service.js";
+import DefaultTownCharactersService from "./services/impl/default-town-characters-service.js";
 import DefaultUserRolesService from "./services/impl/default-user-roles-service.js";
 import DefaultUsersService from "./services/impl/default-users-service.js";
 import PostgresClient from "./utils/connection/postgres/postgres-client.js";
 import PostgresSocketNotifications from "./utils/connection/postgres/postgres-socket-notifications.js";
 import PostgresErrors from "./utils/error/postgres/postgres-errors.js";
+import FileImageStorage from "./utils/storage/impl/file-image-storage.js";
 import Logger from "./utils/logger/logger.js";
 import JwtProvider from "./utils/token-providers/impl/jwt-token-provider.js";
 import type { AuthAccessTokenPayload, AuthRefreshTokenPayload, VerifiedAccessToken } from "./types/auth/auth-facade.js";
 
 const { serviceStartFailed } = LOG_EVENT;
-const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn, socketSessionLimits, socketPingTimeout, logDirectory } = ENV;
+const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn, socketSessionLimits, socketPingTimeout, logDirectory, imageDirectory } = ENV;
 const { passDb, jwtSecret, refreshJwtSecret } = SECRETS;
 const lifetimes = { access: jwtAccessTokenExpiresIn, refresh: jwtRefreshTokenExpiresIn };
 const logger = Logger.getLogger({ name: "server" });
@@ -84,12 +101,35 @@ const authFacade = new DefaultAuthFacade({
     refreshTokenProvider,
     tx
 });
+const giftsService = new DefaultGiftsService({ giftsModel: new DefaultGiftsModel(), entityError: PostgresErrors.gifts });
+const giftsFacade = new DefaultGiftsFacade({ giftsService, dataVersionsFacade, socketNotificationsPublisher, readSnapshot, tx });
+const townCharactersService = new DefaultTownCharactersService({
+    townCharactersModel: new DefaultTownCharactersModel(db),
+    entityError: PostgresErrors.townCharacters
+});
+const characterGiftsService = new DefaultCharacterGiftsService({ characterGiftsModel: new DefaultCharacterGiftsModel(db) });
+const characterImagesDirectory = join(imageDirectory, "character-images");
+const townCharactersFacade = new DefaultTownCharactersFacade({
+    townCharactersService,
+    characterGiftsService,
+    giftsService,
+    characterImagesService: new DefaultCharacterImagesService({
+        imageStorage: new FileImageStorage({ imageDirectory: characterImagesDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
+        notFoundError: { apiError: API_ERROR.townCharacterImageNotFound, message: "El personaje no tiene imagen" }
+    }),
+    townCharactersMapper: DefaultTownCharactersMapper,
+    readSnapshot,
+    tx
+});
+
 const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
 const app = createApp({
+    giftsController: new GiftsController({ giftsFacade }),
     logsController: new LogsController({ logsFacade }),
     authController: new AuthController({ authFacade, secure: secureCookies, lifetimes }),
     socketSessionsController: new SocketSessionsController({ socketSessionsFacade }),
     usersController: new UsersController({ usersFacade }),
+    townCharactersController: new TownCharactersController({ townCharactersFacade }),
     accessTokenProvider,
     appOrigin
 });
@@ -108,4 +148,5 @@ server.once("close", () => {
     logsFacade.stopWatching();
     void socketNotificationsPublisher.close();
 });
+await mkdir(characterImagesDirectory, { recursive: true });
 server.listen(port);
