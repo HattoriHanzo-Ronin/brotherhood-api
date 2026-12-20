@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -35,6 +35,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Error Handling | Centralized HTTP error responses with diagnostic causes retained internally |
 | Logging | Persistent JSON records organized by UTC month and date |
 | Town Characters | CVZ listing, transactional character/gift relations and public WebP reads |
+| Character Interactions | Per-user gift/talk dates, self-service updates and schema validation against the current UTC day |
 | Shared Gifts | Catalog CRUD with ADMIN and CVZ, independent friendship points per character and transactional version notifications |
 | Image Storage | Shared file-storage contract, atomic replacement and WebP container validation |
 | Log Browsing | Private date listings, filtered pages, conditional ETags and local WebSocket change notices |
@@ -137,7 +138,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints and versioned gift listings and notifications. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, and versioned gift listings and notifications. These tests run without a live PostgreSQL server; they do not establish database connectivity.
 
 ## PostgreSQL Infrastructure
 
@@ -352,7 +353,7 @@ Adding a relation with `POST /town-characters/:id/gifts` does not replace the ch
 
 | Method and route | Access and response |
 | --- | --- |
-| `GET /town-characters` | Access cookie and `CVZ` role; returns characters with nested gifts |
+| `GET /town-characters` | Access cookie and `CVZ` role; returns characters with nested gifts and the current user's interaction dates |
 | `POST /town-characters` | Both `ADMIN` and `CVZ`; receives `{ name, gifts }` and returns `201` |
 | `PATCH /town-characters/:id` and `PUT /town-characters/:id` | Both roles; partial name or gift-list update |
 | `POST /town-characters/:id/gifts` | Both roles; adds one existing gift with `{ gift_id, friendship_points }`; returns `201` or `409 CHARACTER_GIFT_ALREADY_EXISTS` |
@@ -373,7 +374,22 @@ Images use `<IMG_DIR>/character-images/<canonical-id>` without an extension. UUI
 
 The external database provides `town_characters` with a unique name, `gifts` with its unique name and costs, and `character_gifts` with only `character_id`, `gift_id` and `friendship_points`. The relation has composite primary key `(character_id, gift_id)` and cascading foreign keys to both parent tables. Deleting or clearing a character's associations retains shared gifts; deleting a gift removes its associations. The API does not create these tables.
 
-User interaction dates and their update endpoint remain part of the next module.
+## User Character Interactions
+
+The character listing includes `interaction` for the authenticated CVZ user. It is `{ last_gift_date, last_talk_date }` when an interaction record exists, with each date formatted as YYYY-MM-DD or null; otherwise it is null. Another user's dates are never selected. Neither query parameters nor request bodies choose the interaction owner.
+
+| Method and route | Contract |
+| --- | --- |
+| `PUT /town-characters/:id/interactions` | Access cookie, CVZ role and origin check; partial update of the current user's dates |
+| `PATCH /town-characters/:id/interactions` | Same handler and partial-update contract as PUT |
+
+Send `{ "last_gift_date": "2026-12-20" }`, `{ "last_talk_date": "2026-12-20" }`, or both. The dates must equal the current UTC day when the request is validated. The strict Zod schema rejects an empty body, other fields such as user_id, null, timestamps, invalid dates and past or future dates. Date validation belongs to the schema rather than the service.
+
+Both routes return `{ character_id, last_gift_date, last_talk_date }`. The update inserts the user's first record or updates the existing pair; omitted dates are preserved, and omitted dates on a first insert are null. The owner always comes from the authenticated identity. ADMIN without CVZ cannot use these routes; character, image and catalog management continue to require both ADMIN and CVZ.
+
+The facade reads interactions together with characters, shared gifts and relations through the same repeatable-read snapshot. Interaction writes use their own model and service through the character facade's transaction. Foreign-key failures translate to `404 TOWN_CHARACTER_NOT_FOUND` for an unknown character and `401 AUTHENTICATION_REQUIRED` for a user no longer present in the database.
+
+The external `user_character_interactions` table must provide user_id, character_id, last_gift_date and last_talk_date, a composite primary key `(user_id, character_id)` and cascading foreign keys to users and town_characters. The API does not create its schema. Interaction writes do not publish WebSocket notices or change gift versions; refresh the character list over HTTP or apply the returned dates to that character after a successful update.
 
 ## Project Structure
 
@@ -392,6 +408,7 @@ src/
                 character-gifts/
                 gifts/
                 town-characters/
+                user-character-interactions/
                 data-versions/
                 refresh-tokens/
                 user-roles/
@@ -408,6 +425,7 @@ src/
         character-gifts/
         gifts/
         town-characters/
+        user-character-interactions/
         config/
         data-versions/
         express/
