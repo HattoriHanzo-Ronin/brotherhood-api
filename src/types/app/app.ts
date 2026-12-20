@@ -1,4 +1,5 @@
 import type SquadCatSkinsController from "../../controllers/squad-cat-skins-controller.js";
+import type CvzEventsController from "../../controllers/cvz-events-controller.js";
 import type GiftsController from "../../controllers/gifts-controller.js";
 import type AuthController from "../../controllers/auth-controller.js";
 import type SquadCatsController from "../../controllers/squad-cats-controller.js";
@@ -10,6 +11,7 @@ import type TokenProvider from "../../utils/token-providers/token-provider.js";
 import type { AuthAccessTokenPayload, VerifiedAccessToken } from "../auth/auth-facade.js";
 
 export type AppDependencies = {
+    cvzEventsController: CvzEventsController;
     giftsController: GiftsController;
     authController: AuthController;
     squadCatSkinsController: SquadCatSkinsController;

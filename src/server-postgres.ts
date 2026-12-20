@@ -2,6 +2,10 @@ import SquadCatSkinsController from "./controllers/squad-cat-skins-controller.js
 import DefaultSquadCatSkinsFacade from "./facades/impl/default-squad-cat-skins-facade.js";
 import DefaultSquadCatSkinsModel from "./models/impl/postgres/squad-cat-skins/default-squad-cat-skins-model.js";
 import DefaultSquadCatSkinsService from "./services/impl/default-squad-cat-skins-service.js";
+import CvzEventsController from "./controllers/cvz-events-controller.js";
+import DefaultCvzEventsFacade from "./facades/impl/default-cvz-events-facade.js";
+import DefaultCvzEventsService from "./services/impl/default-cvz-events-service.js";
+import DefaultCvzEventsModel from "./models/impl/postgres/cvz-events/default-cvz-events-model.js";
 import GiftsController from "./controllers/gifts-controller.js";
 import DefaultGiftsFacade from "./facades/impl/default-gifts-facade.js";
 import DefaultGiftsModel from "./models/impl/postgres/gifts/default-gifts-model.js";
@@ -114,6 +118,9 @@ const authFacade = new DefaultAuthFacade({
     refreshTokenProvider,
     tx
 });
+const cvzEventsFacade = new DefaultCvzEventsFacade({
+    cvzEventsService: new DefaultCvzEventsService({ cvzEventsModel: new DefaultCvzEventsModel() }), readSnapshot, tx
+});
 const giftsService = new DefaultGiftsService({ giftsModel: new DefaultGiftsModel(), entityError: PostgresErrors.gifts });
 const giftsFacade = new DefaultGiftsFacade({ giftsService, dataVersionsFacade, socketNotificationsPublisher, readSnapshot, tx });
 const townCharactersService = new DefaultTownCharactersService({
@@ -169,6 +176,7 @@ const squadCatsFacade = new DefaultSquadCatsFacade({
 });
 const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
 const app = createApp({
+    cvzEventsController: new CvzEventsController({ cvzEventsFacade }),
     giftsController: new GiftsController({ giftsFacade }),
     squadCatsController: new SquadCatsController({ squadCatsFacade }),
     squadCatSkinsController: new SquadCatSkinsController({ squadCatSkinsFacade }),

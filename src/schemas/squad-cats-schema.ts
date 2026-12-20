@@ -1,3 +1,4 @@
+import idSchema from "./common/id-schema.js";
 import { z } from "zod";
 import SQUAD_CAT_RARITY from "../config/squad-cats.js";
 import ZodUtils from "../utils/zod-utils.js";
@@ -14,6 +15,7 @@ export default class SquadCatsSchema {
     private static readonly CREATE_SCHEMA = z.object({
         name: z.string(typeRequired).trim().min(1, emptyString).max(100, length(100, "max"))
             .refine((name) => !name.includes("\0"), format),
+        event_id: idSchema.shape.id.transform((id) => id.toLowerCase()).nullable().optional(),
         rarity: ZodUtils.zodEnumIgnoreCase(z.enum(SQUAD_CAT_RARITY, invalidEnum(Object.values(SQUAD_CAT_RARITY))), typeRequired),
         attack: z.int32(typeRequired),
         attack_speed: z.number(typeRequired).min(-9999.99).max(9999.99).multipleOf(0.01),

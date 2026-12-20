@@ -24,10 +24,11 @@ export default class TownCharactersSchema {
     private static readonly GIFT_RELATION_SCHEMA = z.object({ id: idSchema.shape.id, giftId: idSchema.shape.id });
     private static readonly CREATE_SCHEMA = z.object({
         name: TownCharactersSchema.NAME_SCHEMA,
+        event_id: idSchema.shape.id.transform((id) => id.toLowerCase()).nullable().optional(),
         gifts: TownCharactersSchema.GIFTS_SCHEMA
     });
     private static readonly UPDATE_SCHEMA = TownCharactersSchema.CREATE_SCHEMA.partial().refine(
-        ({ name, gifts }) => name !== undefined || gifts !== undefined,
+        ({ name, gifts, event_id }) => name !== undefined || gifts !== undefined || event_id !== undefined,
         "Debe enviar al menos un campo"
     );
 

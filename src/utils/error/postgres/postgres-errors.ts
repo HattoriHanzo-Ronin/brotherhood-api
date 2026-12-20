@@ -2,7 +2,7 @@ import { DatabaseError } from "pg-protocol";
 import API_ERROR from "../../../config/errors.js";
 import ApiError from "../api-error.js";
 
-const { userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken, townCharacterNameAlreadyExists, giftNameAlreadyExists, townCharacterNotFound, authenticationRequired, squadCatNotFound, squadCatNameAlreadyExists, squadCatSkillNameAlreadyExists, squadCatSkinNameAlreadyExists } = API_ERROR;
+const { cvzEventNotFound, userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken, townCharacterNameAlreadyExists, giftNameAlreadyExists, townCharacterNotFound, authenticationRequired, squadCatNotFound, squadCatNameAlreadyExists, squadCatSkillNameAlreadyExists, squadCatSkinNameAlreadyExists } = API_ERROR;
 
 /**
  * Translates PostgreSQL constraint errors
@@ -92,6 +92,10 @@ export default class PostgresErrors {
         const { code, constraint } = error;
         ApiError.handle([
             {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "town_characters_event_id_fkey",
+                message: "El evento no existe", status: 404, apiError: cvzEventNotFound, cause: error
+            },
+            {
                 condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "town_characters_name_key",
                 message: "El nombre del personaje ya está en uso",
                 status: 409,
@@ -130,8 +134,12 @@ export default class PostgresErrors {
             return;
         }
 
+        const { code, constraint } = error;
         ApiError.handle([{
-            condition: error.code === PostgresErrors.UNIQUE_VIOLATION && error.constraint === "squad_cats_name_key",
+            condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "squad_cats_event_id_fkey",
+            message: "El evento no existe", status: 404, apiError: cvzEventNotFound, cause: error
+        }, {
+            condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "squad_cats_name_key",
             message: "El nombre del gato de escuadrón ya está en uso",
             status: 409,
             apiError: squadCatNameAlreadyExists,

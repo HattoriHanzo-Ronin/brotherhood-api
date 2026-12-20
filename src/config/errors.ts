@@ -26,6 +26,7 @@ const API_ERROR = Object.freeze({
     socketSessionInvalid: "SOCKET_SESSION_INVALID",
     socketSessionNotFound: "SOCKET_SESSION_NOT_FOUND",
     unsupportedCharacterImageType: "UNSUPPORTED_CHARACTER_IMAGE_TYPE",
+    cvzEventNotFound: "EVENT_NOT_FOUND",
     giftNotFound: "GIFT_NOT_FOUND",
     giftNameAlreadyExists: "GIFT_NAME_ALREADY_EXISTS",
     characterGiftAlreadyExists: "CHARACTER_GIFT_ALREADY_EXISTS",

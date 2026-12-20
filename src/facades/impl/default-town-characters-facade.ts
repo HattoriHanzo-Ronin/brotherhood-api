@@ -39,19 +39,19 @@ export default class DefaultTownCharactersFacade<Transaction> implements TownCha
         return townCharactersMapper.charactersToDomain({ characters, gifts, characterGifts, interactions });
     }
 
-    async create({ character: { name, gifts } }: CreateTownCharacterFacadeParams) {
+    async create({ character: { name, gifts, event_id } }: CreateTownCharacterFacadeParams) {
         const { townCharactersService, tx } = this.dependencies;
         return tx(async (clientTx) => {
-            const character = await townCharactersService.create({ clientTx, character: { name } });
+            const character = await townCharactersService.create({ clientTx, character: { name, event_id } });
             const savedGifts = await this.saveGifts({ clientTx, characterId: character.id, gifts, replace: false });
             return { ...character, gifts: savedGifts };
         });
     }
 
-    async update({ id, data: { name, gifts } }: UpdateTownCharacterFacadeParams) {
+    async update({ id, data: { name, gifts, event_id } }: UpdateTownCharacterFacadeParams) {
         const { townCharactersService, characterGiftsService, giftsService, townCharactersMapper, tx } = this.dependencies;
         return tx(async (clientTx) => {
-            const character = await townCharactersService.update({ clientTx, id, data: { name } });
+            const character = await townCharactersService.update({ clientTx, id, data: { name, event_id } });
             if (gifts !== undefined) {
                 return { ...character, gifts: await this.saveGifts({ clientTx, characterId: id, gifts, replace: true }) };
             }
