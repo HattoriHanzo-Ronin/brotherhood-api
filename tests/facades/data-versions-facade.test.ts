@@ -41,11 +41,12 @@ describe("Data versions facade", () => {
             rows: [],
             changed: [
                 { id: "users", version: LARGE_VERSION },
+                { id: "gifts", version: "42" },
                 { id: "town_characters", version: "8" },
                 { id: "unrelated", version: "9" }
             ]
         };
-        expect(await facade.getChanged({ clientTx })).toEqual({ users: LARGE_VERSION });
+        expect(await facade.getChanged({ clientTx })).toEqual({ users: LARGE_VERSION, gifts: "42" });
     });
 
     it.each([{ changed: [] }, { changed: [{ id: "unrelated", version: "1" }] }])("returns an empty map when no supported version changed: %j", async ({ changed }) => {
