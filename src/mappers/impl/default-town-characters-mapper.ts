@@ -15,9 +15,9 @@ export default class DefaultTownCharactersMapper {
     static charactersToDomain({ characters, gifts, characterGifts, interactions }: TownCharactersMapperParams) {
         const giftsByCharacter = DefaultTownCharactersMapper.groupGifts(DefaultTownCharactersMapper.giftsToDomain({ gifts, characterGifts }));
         const interactionsByCharacter = new Map(interactions.map(({ character_id, ...interaction }) => [character_id, interaction]));
-        return characters.map(({ id, name }) => ({
-            id, name, gifts: giftsByCharacter.get(id) ?? [], interaction: interactionsByCharacter.get(id) ?? null
-        }));
+        return characters.map(({ id, name, event_id, event }) => {
+            return { id, name, event_id, event, gifts: giftsByCharacter.get(id) ?? [], interaction: interactionsByCharacter.get(id) ?? null };
+        });
     }
 
     static giftsToDomain({ gifts, characterGifts }: TownCharacterGiftsMapperParams) {

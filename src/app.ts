@@ -1,4 +1,5 @@
 import createSquadCatSkinsRouter from "./routes/squad-cat-skins-router.js";
+import createCvzEventsRouter from "./routes/cvz-events-router.js";
 import createGiftsRouter from "./routes/gifts-router.js";
 import express from "express";
 import type { Express } from "express";
@@ -11,7 +12,7 @@ import createTownCharactersRouter from "./routes/town-characters-router.js";
 import createUsersRouter from "./routes/users-router.js";
 import type { AppDependencies } from "./types/app/app.js";
 
-export default function createApp({ giftsController, squadCatSkinsController, squadCatsController, authController, logsController, socketSessionsController, usersController, townCharactersController, accessTokenProvider, appOrigin }: AppDependencies): Express {
+export default function createApp({ cvzEventsController, giftsController, squadCatSkinsController, squadCatsController, authController, logsController, socketSessionsController, usersController, townCharactersController, accessTokenProvider, appOrigin }: AppDependencies): Express {
     const app = express();
     const { errorHandler, routeNotFound } = Middlewares;
     const requireAuth = Middlewares.requireAuth({ accessTokenProvider });
@@ -22,6 +23,7 @@ export default function createApp({ giftsController, squadCatSkinsController, sq
     app.use("/auth", createAuthRouter({ authController, requireAuth, requireSameOrigin }));
     app.use("/squad-cat-skins", createSquadCatSkinsRouter({ squadCatSkinsController, requireAuth, requireSameOrigin }));
     app.use("/squad-cats", createSquadCatsRouter({ squadCatsController, requireAuth, requireSameOrigin }));
+    app.use("/cvz-events", createCvzEventsRouter({ cvzEventsController, requireAuth, requireSameOrigin }));
     app.use("/gifts", createGiftsRouter({ giftsController, requireAuth, requireSameOrigin }));
     app.use("/logs", createLogsRouter({ logsController, requireAuth }));
     app.use("/socket-sessions", createSocketSessionsRouter({ socketSessionsController, requireAuth, requireSameOrigin }));
