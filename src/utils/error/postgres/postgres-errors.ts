@@ -2,7 +2,7 @@ import { DatabaseError } from "pg-protocol";
 import API_ERROR from "../../../config/errors.js";
 import ApiError from "../api-error.js";
 
-const { userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken, townCharacterNameAlreadyExists, giftNameAlreadyExists, townCharacterNotFound, authenticationRequired } = API_ERROR;
+const { userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken, townCharacterNameAlreadyExists, giftNameAlreadyExists, townCharacterNotFound, authenticationRequired, squadCatNotFound, squadCatNameAlreadyExists, squadCatSkillNameAlreadyExists, squadCatSkinNameAlreadyExists } = API_ERROR;
 
 /**
  * Translates PostgreSQL constraint errors
@@ -118,6 +118,78 @@ export default class PostgresErrors {
             apiError: giftNameAlreadyExists,
             cause: error
         }]);
+    }
+
+    /**
+     * Translates squad cat constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static squadCats(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        ApiError.handle([{
+            condition: error.code === PostgresErrors.UNIQUE_VIOLATION && error.constraint === "squad_cats_name_key",
+            message: "El nombre del gato de escuadrón ya está en uso",
+            status: 409,
+            apiError: squadCatNameAlreadyExists,
+            cause: error
+        }]);
+    }
+
+    /**
+     * Translates squad cat skill constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static squadCatSkills(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        const { code, constraint } = error;
+        ApiError.handle([
+            {
+                condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "squad_cat_skills_cat_id_name_key",
+                message: "El nombre de la habilidad ya está en uso para este gato",
+                status: 409,
+                apiError: squadCatSkillNameAlreadyExists,
+                cause: error
+            },
+            {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "squad_cat_skills_cat_id_fk",
+                message: "El gato de escuadrón no existe",
+                status: 404,
+                apiError: squadCatNotFound,
+                cause: error
+            }
+        ]);
+    }
+
+    /**
+     * Translates squad cat skin constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static squadCatSkins(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        const { code, constraint } = error;
+        ApiError.handle([
+            {
+                condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "squad_cat_skins_cat_id_name_key",
+                message: "El nombre de la skin ya está en uso para este gato", status: 409,
+                apiError: squadCatSkinNameAlreadyExists, cause: error
+            },
+            {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "squad_cat_skins_cat_id_fkey",
+                message: "El gato de escuadrón no existe", status: 404, apiError: squadCatNotFound, cause: error
+            }
+        ]);
     }
 
     /**

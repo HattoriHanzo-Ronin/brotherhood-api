@@ -1,3 +1,7 @@
+import SquadCatSkinsController from "./controllers/squad-cat-skins-controller.js";
+import DefaultSquadCatSkinsFacade from "./facades/impl/default-squad-cat-skins-facade.js";
+import DefaultSquadCatSkinsModel from "./models/impl/postgres/squad-cat-skins/default-squad-cat-skins-model.js";
+import DefaultSquadCatSkinsService from "./services/impl/default-squad-cat-skins-service.js";
 import GiftsController from "./controllers/gifts-controller.js";
 import DefaultGiftsFacade from "./facades/impl/default-gifts-facade.js";
 import DefaultGiftsModel from "./models/impl/postgres/gifts/default-gifts-model.js";
@@ -13,6 +17,13 @@ import ENV from "./config/environment.js";
 import LOG_EVENT from "./config/log-events.js";
 import SECRETS from "./config/secrets.js";
 import AuthController from "./controllers/auth-controller.js";
+import SquadCatsController from "./controllers/squad-cats-controller.js";
+import DefaultSquadCatsFacade from "./facades/impl/default-squad-cats-facade.js";
+import DefaultSquadCatsMapper from "./mappers/impl/default-squad-cats-mapper.js";
+import DefaultSquadCatsModel from "./models/impl/postgres/squad-cats/default-squad-cats-model.js";
+import DefaultSquadCatSkillsModel from "./models/impl/postgres/squad-cat-skills/default-squad-cat-skills-model.js";
+import DefaultSquadCatsService from "./services/impl/default-squad-cats-service.js";
+import DefaultSquadCatSkillsService from "./services/impl/default-squad-cat-skills-service.js";
 import LogsController from "./controllers/logs-controller.js";
 import TownCharactersController from "./controllers/town-characters-controller.js";
 import UsersController from "./controllers/users-controller.js";
@@ -129,9 +140,38 @@ const townCharactersFacade = new DefaultTownCharactersFacade({
     tx
 });
 
+const squadCatImagesDirectory = join(imageDirectory, "squad-cat-images");
+const squadCatSkinImagesDirectory = join(imageDirectory, "squad-cat-skin-images");
+const squadCatSkinImagesService = new DefaultCharacterImagesService({
+    imageStorage: new FileImageStorage({ imageDirectory: squadCatSkinImagesDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
+    notFoundError: { apiError: API_ERROR.squadCatSkinImageNotFound, message: "La skin no tiene imagen" }
+});
+const squadCatsService = new DefaultSquadCatsService({ squadCatsModel: new DefaultSquadCatsModel(), entityError: PostgresErrors.squadCats });
+const squadCatSkinsService = new DefaultSquadCatSkinsService({ squadCatSkinsModel: new DefaultSquadCatSkinsModel(), entityError: PostgresErrors.squadCatSkins });
+const squadCatSkinsFacade = new DefaultSquadCatSkinsFacade({
+    squadCatsService, squadCatSkinsService, squadCatSkinImagesService, readSnapshot, tx
+});
+const squadCatsFacade = new DefaultSquadCatsFacade({
+    squadCatImagesService: new DefaultCharacterImagesService({
+        imageStorage: new FileImageStorage({ imageDirectory: squadCatImagesDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
+        notFoundError: { apiError: API_ERROR.squadCatImageNotFound, message: "El gato de escuadrón no tiene imagen" }
+    }),
+    squadCatsService,
+    squadCatSkinsService,
+    squadCatSkinImagesService,
+    squadCatSkillsService: new DefaultSquadCatSkillsService({
+        squadCatSkillsModel: new DefaultSquadCatSkillsModel(),
+        entityError: PostgresErrors.squadCatSkills
+    }),
+    squadCatsMapper: DefaultSquadCatsMapper,
+    readSnapshot,
+    tx
+});
 const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
 const app = createApp({
     giftsController: new GiftsController({ giftsFacade }),
+    squadCatsController: new SquadCatsController({ squadCatsFacade }),
+    squadCatSkinsController: new SquadCatSkinsController({ squadCatSkinsFacade }),
     logsController: new LogsController({ logsFacade }),
     authController: new AuthController({ authFacade, secure: secureCookies, lifetimes }),
     socketSessionsController: new SocketSessionsController({ socketSessionsFacade }),
@@ -155,5 +195,5 @@ server.once("close", () => {
     logsFacade.stopWatching();
     void socketNotificationsPublisher.close();
 });
-await mkdir(characterImagesDirectory, { recursive: true });
+await Promise.all([characterImagesDirectory, squadCatImagesDirectory, squadCatSkinImagesDirectory].map((directory) => mkdir(directory, { recursive: true })));
 server.listen(port);
