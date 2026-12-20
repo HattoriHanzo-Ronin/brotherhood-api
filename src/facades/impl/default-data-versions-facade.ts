@@ -20,9 +20,10 @@ export default class DefaultDataVersionsFacade<Transaction> implements DataVersi
     }
 
     async getChanged(params: ChangedDataVersionsParams<Transaction>) {
+        const { users, gifts } = SOCKET_ENTITY;
         const versions: DataVersions = {};
         for (const { id, version } of await this.dataVersionsService.getChanged(params)) {
-            if (id === SOCKET_ENTITY.users) {
+            if (id === users || id === gifts) {
                 versions[id] = version;
             }
         }

@@ -1,15 +1,19 @@
+import type GiftsController from "../../controllers/gifts-controller.js";
 import type AuthController from "../../controllers/auth-controller.js";
 import type LogsController from "../../controllers/logs-controller.js";
 import type SocketSessionsController from "../../controllers/socket-sessions-controller.js";
+import type TownCharactersController from "../../controllers/town-characters-controller.js";
 import type UsersController from "../../controllers/users-controller.js";
 import type TokenProvider from "../../utils/token-providers/token-provider.js";
 import type { AuthAccessTokenPayload, VerifiedAccessToken } from "../auth/auth-facade.js";
 
 export type AppDependencies = {
+    giftsController: GiftsController;
     authController: AuthController;
     logsController: LogsController;
     socketSessionsController: SocketSessionsController;
     usersController: UsersController;
+    townCharactersController: TownCharactersController;
     accessTokenProvider: TokenProvider<AuthAccessTokenPayload, VerifiedAccessToken>;
     appOrigin: string;
 };

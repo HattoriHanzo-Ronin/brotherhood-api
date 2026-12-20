@@ -1,0 +1,43 @@
+import type { TownCharacterResponse } from "../../types/town-characters/town-characters-facade.js";
+import type { CharacterGiftDetails, TownCharacterGiftsMapperParams, TownCharactersMapperParams } from "../../types/town-characters/town-characters-mapper.js";
+import type { TownCharacter } from "../../types/town-characters/town-characters-model.js";
+
+/**
+ * Default town characters mapper
+ *
+ * @author HattoriHanzo-Ronin
+ */
+export default class DefaultTownCharactersMapper {
+    static giftToDomain({ id, name, friendship_points, gems, gold }: CharacterGiftDetails) {
+        return { id, name, friendship_points, gems, gold };
+    }
+
+    static charactersToDomain({ characters, gifts, characterGifts }: TownCharactersMapperParams) {
+        const giftsByCharacter = DefaultTownCharactersMapper.groupGifts(DefaultTownCharactersMapper.giftsToDomain({ gifts, characterGifts }));
+        return characters.map(({ id, name }) => ({ id, name, gifts: giftsByCharacter.get(id) ?? [] }));
+    }
+
+    static giftsToDomain({ gifts, characterGifts }: TownCharacterGiftsMapperParams) {
+        const giftsById = new Map(gifts.map((gift) => [gift.id, gift]));
+        return characterGifts.map((relation) => {
+            const gift = giftsById.get(relation.gift_id);
+            if (!gift) {
+                throw new Error(`Missing shared gift: ${relation.gift_id}`);
+            }
+
+            return { ...gift, ...relation };
+        });
+    }
+
+    private static groupGifts(gifts: CharacterGiftDetails[]): Map<TownCharacter["id"], TownCharacterResponse["gifts"]> {
+        const giftsByCharacter = new Map<TownCharacter["id"], TownCharacterResponse["gifts"]>();
+        for (const gift of gifts) {
+            const { character_id } = gift;
+            const characterGifts = giftsByCharacter.get(character_id) ?? [];
+            characterGifts.push(DefaultTownCharactersMapper.giftToDomain(gift));
+            giftsByCharacter.set(character_id, characterGifts);
+        }
+
+        return giftsByCharacter;
+    }
+}
