@@ -80,6 +80,7 @@ export async function createAuthTestApp(
             create: vi.fn(),
             update: vi.fn(),
             delete: vi.fn(),
+            updateInteraction: vi.fn(),
             getImage: vi.fn(),
             saveImage: vi.fn()
         }

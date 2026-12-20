@@ -34,6 +34,12 @@ function createFacade(): { facade: DefaultTownCharactersFacade<typeof CLIENT_TX>
             get: vi.fn<TownCharactersFacadeDependencies<typeof CLIENT_TX>["characterImagesService"]["get"]>(),
             save: vi.fn(async () => {}), delete: vi.fn(async () => {})
         },
+        userCharacterInteractionsService: {
+            getByCharacters: vi.fn(async () => []),
+            upsert: vi.fn(async ({ characterId, data }) => ({
+                character_id: characterId, last_gift_date: data.last_gift_date ?? null, last_talk_date: data.last_talk_date ?? null
+            }))
+        },
         townCharactersMapper: DefaultTownCharactersMapper,
         tx: vi.fn(async (callback) => callback(CLIENT_TX)),
         readSnapshot: vi.fn(async (callback) => callback(CLIENT_TX))
