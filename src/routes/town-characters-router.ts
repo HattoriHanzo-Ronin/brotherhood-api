@@ -25,10 +25,12 @@ export default function createTownCharactersRouter({
 
     router.patch("/:id", requireSameOrigin, requireAuth, requireCharacterManagement, parseJson, townCharactersController.update);
     router.patch("/:id/gifts/:giftId", requireSameOrigin, requireAuth, requireCharacterManagement, parseJson, townCharactersController.updateGiftPoints);
+    router.patch("/:id/interactions", requireSameOrigin, requireAuth, requireCvz, parseJson, townCharactersController.updateInteraction);
     router.patch("/:id/image", requireSameOrigin, requireAuth, requireCharacterManagement, parseImage, townCharactersController.saveImage);
 
     router.put("/:id", requireSameOrigin, requireAuth, requireCharacterManagement, parseJson, townCharactersController.update);
     router.put("/:id/gifts/:giftId", requireSameOrigin, requireAuth, requireCharacterManagement, parseJson, townCharactersController.updateGiftPoints);
+    router.put("/:id/interactions", requireSameOrigin, requireAuth, requireCvz, parseJson, townCharactersController.updateInteraction);
     router.put("/:id/image", requireSameOrigin, requireAuth, requireCharacterManagement, parseImage, townCharactersController.saveImage);
 
     router.delete("/:id", requireSameOrigin, requireAuth, requireCharacterManagement, townCharactersController.delete);

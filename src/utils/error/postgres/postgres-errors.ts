@@ -2,7 +2,7 @@ import { DatabaseError } from "pg-protocol";
 import API_ERROR from "../../../config/errors.js";
 import ApiError from "../api-error.js";
 
-const { userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken, townCharacterNameAlreadyExists, giftNameAlreadyExists } = API_ERROR;
+const { userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken, townCharacterNameAlreadyExists, giftNameAlreadyExists, townCharacterNotFound, authenticationRequired } = API_ERROR;
 
 /**
  * Translates PostgreSQL constraint errors
@@ -118,5 +118,34 @@ export default class PostgresErrors {
             apiError: giftNameAlreadyExists,
             cause: error
         }]);
+    }
+
+    /**
+     * Translates user character interaction constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static userCharacterInteractions(error: unknown): void {
+        if (!(error instanceof DatabaseError) || error.code !== PostgresErrors.FOREIGN_KEY_VIOLATION) {
+            return;
+        }
+
+        const { constraint } = error;
+        ApiError.handle([
+            {
+                condition: constraint === "user_character_interactions_character_id_fkey",
+                message: "El personaje no existe",
+                status: 404,
+                apiError: townCharacterNotFound,
+                cause: error
+            },
+            {
+                condition: constraint === "user_character_interactions_user_id_fkey",
+                message: "No hay sesión",
+                status: 401,
+                apiError: authenticationRequired,
+                cause: error
+            }
+        ]);
     }
 }

@@ -1,3 +1,4 @@
+import type { UserCharacterInteraction, UserCharacterInteractionData } from "../user-character-interactions/user-character-interactions-model.js";
 import type { CharacterGiftData } from "../character-gifts/character-gifts-model.js";
 import type { CharacterGiftResponse } from "../character-gifts/character-gifts-model.js";
 import type { RequestHandler } from "express";
@@ -14,3 +15,4 @@ export type SaveTownCharacterImageHandler = RequestHandler<TownCharacterId, void
 export type DeleteTownCharacterHandler = RequestHandler<TownCharacterId, TownCharacterId>;
 export type UpdateTownCharacterGiftHandler = RequestHandler<TownCharacterId & { giftId: string }, CharacterGiftResponse, { friendship_points: number }>;
 export type AddTownCharacterGiftHandler = RequestHandler<TownCharacterId, CharacterGiftResponse, CharacterGiftData>;
+export type UpdateTownCharacterInteractionHandler = RequestHandler<TownCharacterId, UserCharacterInteraction, UserCharacterInteractionData>;

@@ -1,10 +1,11 @@
-import type { AddTownCharacterGiftHandler, UpdateTownCharacterGiftHandler, CreateTownCharacterHandler, DeleteTownCharacterHandler, GetAllTownCharactersHandler, GetTownCharacterImageHandler, SaveTownCharacterImageHandler, TownCharactersControllerDependencies, UpdateTownCharacterHandler } from "../types/town-characters/town-characters-controller.js";
+import type { AddTownCharacterGiftHandler, UpdateTownCharacterGiftHandler, UpdateTownCharacterInteractionHandler, CreateTownCharacterHandler, DeleteTownCharacterHandler, GetAllTownCharactersHandler, GetTownCharacterImageHandler, SaveTownCharacterImageHandler, TownCharactersControllerDependencies, UpdateTownCharacterHandler } from "../types/town-characters/town-characters-controller.js";
 import { CHARACTER_IMAGE_TYPE } from "../config/character-images.js";
 import API_ERROR from "../config/errors.js";
 import CharacterImagesSchema from "../schemas/character-images-schema.js";
 import ApiError from "../utils/error/api-error.js";
 import idSchema from "../schemas/common/id-schema.js";
 import TownCharactersSchema from "../schemas/town-characters-schema.js";
+import UserCharacterInteractionsSchema from "../schemas/user-character-interactions-schema.js";
 import ZodUtils from "../utils/zod-utils.js";
 
 const { validateData } = ZodUtils;
@@ -69,5 +70,11 @@ export default class TownCharactersController {
     delete: DeleteTownCharacterHandler = async ({ user: authUser, params }, res) => {
         const { id } = validateData(params, idSchema);
         res.json(await this.townCharactersFacade.delete({ authUser, id }));
+    };
+
+    updateInteraction: UpdateTownCharacterInteractionHandler = async ({ user: authUser, params, body }, res) => {
+        const { id } = validateData(params, idSchema);
+        const data = validateData(body, UserCharacterInteractionsSchema.getUpdateSchema());
+        res.json(await this.townCharactersFacade.updateInteraction({ authUser, id, data }));
     };
 }

@@ -34,6 +34,7 @@ import SocketSessionsController from "./controllers/socket-sessions-controller.j
 import SocketEventsGateway from "./utils/gateways/impl/socket-events-gateway.js";
 import DefaultRefreshTokensModel from "./models/impl/postgres/refresh-tokens/default-refresh-tokens-model.js";
 import DefaultTownCharactersModel from "./models/impl/postgres/town-characters/default-town-characters-model.js";
+import DefaultUserCharacterInteractionsModel from "./models/impl/postgres/user-character-interactions/default-user-character-interactions-model.js";
 import DefaultUsersModel from "./models/impl/postgres/users/default-users-model.js";
 import DefaultUserRolesModel from "./models/impl/postgres/user-roles/default-user-roles-model.js";
 import DefaultCharacterImagesService from "./services/impl/default-character-images-service.js";
@@ -41,6 +42,7 @@ import DefaultCharacterGiftsService from "./services/impl/default-character-gift
 import DefaultLogsService from "./services/impl/default-logs-service.js";
 import DefaultRefreshTokensService from "./services/impl/default-refresh-tokens-service.js";
 import DefaultTownCharactersService from "./services/impl/default-town-characters-service.js";
+import DefaultUserCharacterInteractionsService from "./services/impl/default-user-character-interactions-service.js";
 import DefaultUserRolesService from "./services/impl/default-user-roles-service.js";
 import DefaultUsersService from "./services/impl/default-users-service.js";
 import PostgresClient from "./utils/connection/postgres/postgres-client.js";
@@ -108,6 +110,10 @@ const townCharactersService = new DefaultTownCharactersService({
     entityError: PostgresErrors.townCharacters
 });
 const characterGiftsService = new DefaultCharacterGiftsService({ characterGiftsModel: new DefaultCharacterGiftsModel(db) });
+const userCharacterInteractionsService = new DefaultUserCharacterInteractionsService({
+    userCharacterInteractionsModel: new DefaultUserCharacterInteractionsModel(),
+    entityError: PostgresErrors.userCharacterInteractions
+});
 const characterImagesDirectory = join(imageDirectory, "character-images");
 const townCharactersFacade = new DefaultTownCharactersFacade({
     townCharactersService,
@@ -117,6 +123,7 @@ const townCharactersFacade = new DefaultTownCharactersFacade({
         imageStorage: new FileImageStorage({ imageDirectory: characterImagesDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
         notFoundError: { apiError: API_ERROR.townCharacterImageNotFound, message: "El personaje no tiene imagen" }
     }),
+    userCharacterInteractionsService,
     townCharactersMapper: DefaultTownCharactersMapper,
     readSnapshot,
     tx

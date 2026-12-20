@@ -1,14 +1,15 @@
+import type { UserCharacterInteraction } from "../types/user-character-interactions/user-character-interactions-model.js";
 import type { CharacterGiftResponse } from "../types/character-gifts/character-gifts-model.js";
 import type { CharacterImage, SaveCharacterImageParams } from "../types/character-images/character-images-service.js";
-import type { AddTownCharacterGiftParams, UpdateTownCharacterGiftParams, CreateTownCharacterFacadeParams, DeleteTownCharacterFacadeParams, GetTownCharactersParams, TownCharactersResponse, TownCharacterWithGifts, UpdateTownCharacterFacadeParams } from "../types/town-characters/town-characters-facade.js";
+import type { UpdateTownCharacterInteractionParams, AddTownCharacterGiftParams, UpdateTownCharacterGiftParams, CreateTownCharacterFacadeParams, DeleteTownCharacterFacadeParams, GetTownCharactersParams, TownCharactersResponse, TownCharacterWithGifts, UpdateTownCharacterFacadeParams } from "../types/town-characters/town-characters-facade.js";
 import type { TownCharacterId } from "../types/town-characters/town-characters-model.js";
 
 export default interface TownCharactersFacade {
     /**
-     * Returns town characters with their gifts
+     * Returns town characters with gifts and user interaction dates
      *
      * @param [params.authUser] Authenticated user if available
-     * @returns Town characters with gifts
+     * @returns Town characters with gifts and interaction dates
      */
     getAll(params: GetTownCharactersParams): Promise<TownCharactersResponse>;
 
@@ -77,4 +78,14 @@ export default interface TownCharactersFacade {
      * @returns Newly associated gift
      */
     addGift(params: AddTownCharacterGiftParams): Promise<CharacterGiftResponse>;
+
+    /**
+     * Updates the authenticated user's interaction dates
+     *
+     * @param params.authUser Authenticated user
+     * @param params.id Character identifier
+     * @param params.data Interaction dates to update
+     * @returns Stored interaction
+     */
+    updateInteraction(params: UpdateTownCharacterInteractionParams): Promise<UserCharacterInteraction>;
 }
