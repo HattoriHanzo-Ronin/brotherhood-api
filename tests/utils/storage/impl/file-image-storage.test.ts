@@ -19,13 +19,13 @@ describe("FileImageStorage", () => {
 
     it("creates entity folders and keeps identical identifiers isolated", async () => {
         const characters = new FileImageStorage({ imageDirectory: join(directory, "character-images"), maxBytes: 16 });
-        const cats = new FileImageStorage({ imageDirectory: join(directory, "battle-cat-images"), maxBytes: 16 });
+        const cats = new FileImageStorage({ imageDirectory: join(directory, "squad-cat-images"), maxBytes: 16 });
         await characters.save({ id: ID, bytes: Buffer.from("character") });
         await cats.save({ id: ID, bytes: Buffer.from("cat") });
         await cats.save({ id: ID, bytes: Buffer.from("replacement") });
         expect(await characters.get({ id: ID })).toEqual(Buffer.from("character"));
         expect(await cats.get({ id: ID })).toEqual(Buffer.from("replacement"));
-        expect(await readdir(join(directory, "battle-cat-images"))).toEqual([ID]);
+        expect(await readdir(join(directory, "squad-cat-images"))).toEqual([ID]);
         await cats.delete({ id: ID });
         expect(await cats.get({ id: ID })).toBeNull();
         await cats.delete({ id: ID });
