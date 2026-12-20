@@ -18,3 +18,15 @@ describe("PostgreSQL user account errors", () => {
         }
     });
 });
+
+describe("PostgreSQL event association errors", () => {
+    it("translates missing event constraints and preserves their diagnostic causes", () => {
+        for (const [translate, constraint] of [
+            [PostgresErrors.townCharacters, "town_characters_event_id_fkey"],
+            [PostgresErrors.squadCats, "squad_cats_event_id_fkey"]
+        ] as const) {
+            const error = Object.assign(new DatabaseError("Missing event", 0, "error"), { code: "23503", constraint });
+            expect(() => translate(error)).toThrow(expect.objectContaining({ status: 404, code: "EVENT_NOT_FOUND", cause: error }));
+        }
+    });
+});

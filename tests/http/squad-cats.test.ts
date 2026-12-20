@@ -1,3 +1,8 @@
+import CvzEventsController from "../../src/controllers/cvz-events-controller.js";
+import DefaultCvzEventsFacade from "../../src/facades/impl/default-cvz-events-facade.js";
+import DefaultCvzEventsService from "../../src/services/impl/default-cvz-events-service.js";
+import type { CvzEvent } from "../../src/types/cvz-events/cvz-events-model.js";
+import createCvzEventsModel from "../fixtures/cvz-events-model.js";
 import SquadCatSkinsController from "../../src/controllers/squad-cat-skins-controller.js";
 import DefaultSquadCatSkinsFacade from "../../src/facades/impl/default-squad-cat-skins-facade.js";
 import DefaultSquadCatSkinsService from "../../src/services/impl/default-squad-cat-skins-service.js";
@@ -26,12 +31,13 @@ vi.mock("../../src/utils/logger/logger.js", () => {
     return { default: { getLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) } };
 });
 
+const EVENT: CvzEvent = { id: "9cc425f3-e016-4946-ad1f-d00f34a30650", name: "Festival", start_date: "2027-01-01", end_date: "2027-01-05" };
 const CAT_ID = "3374f654-891e-4e8e-bbfb-e09cf75c3885";
 const WEBP_IMAGE = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
 const REPLACEMENT_IMAGE = Buffer.from("UklGRhoAAABXRUJQVlA4TA4AAAAvAAAAAAfQ//73v/+BiA==", "base64");
 const SKILL_ID = "29ad105b-a382-4bbb-ac3e-860f78474042";
 const CAT: SquadCat = {
-    id: CAT_ID, name: "Ember", rarity: "EPIC", attack: 120, attack_speed: 1.25, critical_chance: 12.5, attack_range: 3
+    id: CAT_ID, name: "Ember", event_id: null, event: null, rarity: "EPIC", attack: 120, attack_speed: 1.25, critical_chance: 12.5, attack_range: 3
 };
 const SKILL = { name: "Flame", cooldown: 3.25, damage_multiplier: 1.75, burn_percentage: 12.5, burn_duration: 4.25 };
 const CAT_INPUT = {
@@ -41,7 +47,7 @@ const CAT_INPUT = {
 const SKIN_ID = "f5ddfbd3-49bf-4c28-9a7f-9f2fe9810e12";
 const SKIN = { id: SKIN_ID, cat_id: CAT_ID, name: "Amber", attack_percentage: 12.5 };
 
-type SquadTransaction = { cats: Map<string, SquadCat>; skills: Map<string, SquadCatSkill>; skins: Map<string, SquadCatSkin> };
+type SquadTransaction = { events: Map<string, CvzEvent>; cats: Map<string, SquadCat>; skills: Map<string, SquadCatSkill>; skins: Map<string, SquadCatSkin> };
 
 describe("Squad cats HTTP", () => {
     let app: Awaited<ReturnType<typeof createAuthTestApp>>;
@@ -61,6 +67,7 @@ describe("Squad cats HTTP", () => {
         afterCatsRead = undefined;
         const [skill] = SquadCatSkillsSchema.getListSchema().parse([SKILL]);
         let state: SquadTransaction = {
+            events: new Map([[EVENT.id, EVENT]]),
             cats: new Map([[CAT_ID, CAT]]),
             skins: new Map([[SKIN_ID, SKIN]]),
             skills: new Map([[SKILL_ID, { id: SKILL_ID, cat_id: CAT_ID, ...skill }]])
@@ -68,7 +75,7 @@ describe("Squad cats HTTP", () => {
         let pendingTransaction = Promise.resolve();
         function tx<Result>(callback: (clientTx: SquadTransaction) => Result | Promise<Result>): Promise<Result> {
             const transaction = pendingTransaction.then(async () => {
-                const clientTx = { cats: new Map(state.cats), skills: new Map(state.skills), skins: new Map(state.skins) };
+                const clientTx = { events: new Map(state.events), cats: new Map(state.cats), skills: new Map(state.skills), skins: new Map(state.skins) };
                 const result = await callback(clientTx);
                 state = clientTx;
                 return result;
@@ -80,7 +87,9 @@ describe("Squad cats HTTP", () => {
         const squadCatsService = new DefaultSquadCatsService<SquadTransaction>({
             squadCatsModel: {
                 async getAll({ clientTx }) {
-                    const cats = [...clientTx.cats.values()].sort((first, second) => first.name.localeCompare(second.name));
+                    const cats = [...clientTx.cats.values()].map((cat) => {
+                        return { ...cat, event: cat.event_id ? clientTx.events.get(cat.event_id) ?? null : null };
+                    }).sort((first, second) => first.name.localeCompare(second.name));
                     await afterCatsRead?.();
                     return cats;
                 },
@@ -95,7 +104,11 @@ describe("Squad cats HTTP", () => {
                         });
                     }
 
-                    const created = { id: randomUUID(), ...cat };
+                    if (cat.event_id && !clientTx.events.has(cat.event_id)) {
+                        throw Object.assign(new DatabaseError("Unknown event", 0, "error"), { code: "23503", constraint: "squad_cats_event_id_fkey" });
+                    }
+
+                    const created = { id: randomUUID(), ...cat, event_id: cat.event_id ?? null, event: cat.event_id ? clientTx.events.get(cat.event_id) ?? null : null };
                     clientTx.cats.set(created.id, created);
                     return created;
                 },
@@ -112,6 +125,11 @@ describe("Squad cats HTTP", () => {
                     }
 
                     const updated = { ...current, ...data };
+                    if (updated.event_id && !clientTx.events.has(updated.event_id)) {
+                        throw Object.assign(new DatabaseError("Unknown event", 0, "error"), { code: "23503", constraint: "squad_cats_event_id_fkey" });
+                    }
+
+                    updated.event = updated.event_id ? clientTx.events.get(updated.event_id) ?? null : null;
                     clientTx.cats.set(id, updated);
                     return updated;
                 },
@@ -230,12 +248,42 @@ describe("Squad cats HTTP", () => {
             tx
         });
         app = await createAuthTestApp(undefined, undefined, undefined, undefined, undefined, new SquadCatsController({ squadCatsFacade }),
-            new SquadCatSkinsController({ squadCatSkinsFacade }));
+            new SquadCatSkinsController({ squadCatSkinsFacade }), new CvzEventsController({ cvzEventsFacade: new DefaultCvzEventsFacade({
+                cvzEventsService: new DefaultCvzEventsService({ cvzEventsModel: createCvzEventsModel<SquadTransaction>() }),
+                readSnapshot: (callback) => callback(state), tx
+            }) }));
     });
 
     afterEach(async () => {
         await app.close();
         await rm(imageDirectory, { recursive: true, force: true });
+    });
+
+    it("assigns and clears events independently of skills and skins while exposing updated metadata to CVZ", async () => {
+        const manager = await login("manager");
+        const cvz = await login("cvz");
+        const createdResponse = await app.request("/squad-cats", { method: "POST", ...json({ ...CAT_INPUT, event_id: EVENT.id }, manager) });
+        expect(createdResponse.status).toBe(201);
+        expect(await createdResponse.json()).toMatchObject({ name: "Frost", event_id: EVENT.id, event: EVENT, skills: [SKILL], skins: [] });
+        const path = `/squad-cats/${CAT_ID}`;
+        const initial = (await (await app.request("/squad-cats", json(undefined, cvz))).json())[0];
+        const attached = await app.request(path, { method: "PUT", ...json({ event_id: EVENT.id.toUpperCase() }, manager) });
+        expect(await attached.json()).toEqual({ ...initial, event_id: EVENT.id, event: EVENT });
+        const preserved = await app.request(path, { method: "PATCH", ...json({ attack: 130 }, manager) });
+        expect(await preserved.json()).toEqual({ ...initial, attack: 130, event_id: EVENT.id, event: EVENT });
+        expect((await app.request(`/cvz-events/${EVENT.id}`, { method: "PUT", ...json({ name: "Winter" }, manager) })).status).toBe(200);
+        expect((await app.request("/cvz-events", json(undefined, cvz))).status).toBe(403);
+        const listed = await (await app.request("/squad-cats", json(undefined, cvz))).json();
+        expect(listed.find(({ id }: SquadCat) => id === CAT_ID)).toEqual({ ...initial, attack: 130, event_id: EVENT.id, event: { ...EVENT, name: "Winter" } });
+        const removed = await app.request(path, { method: "PATCH", ...json({ event_id: null }, manager) });
+        expect(await removed.json()).toEqual({ ...initial, attack: 130 });
+        for (const method of ["POST", "PATCH"]) {
+            const response = await app.request(method === "POST" ? "/squad-cats" : path, {
+                method, ...json(method === "POST" ? { ...CAT_INPUT, name: "Unknown", event_id: randomUUID() } : { event_id: randomUUID() }, manager)
+            });
+            expect(response.status).toBe(404);
+            expect(await response.json()).toMatchObject({ code: "EVENT_NOT_FOUND" });
+        }
     });
 
     it("lists cats with their skill effects and requires CVZ for reads", async () => {

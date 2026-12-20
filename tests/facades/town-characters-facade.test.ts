@@ -16,8 +16,8 @@ function createFacade(): { facade: DefaultTownCharactersFacade<typeof CLIENT_TX>
         townCharactersService: {
             getAll: vi.fn(async () => []),
             getById: vi.fn(async () => ({ id: ID })),
-            create: vi.fn(async () => ({ id: ID, name: "Ada" })),
-            update: vi.fn(async () => ({ id: ID, name: "Ada" })),
+            create: vi.fn(async () => ({ id: ID, name: "Ada", event_id: null, event: null })),
+            update: vi.fn(async () => ({ id: ID, name: "Ada", event_id: null, event: null })),
             delete: vi.fn(async () => ({ id: ID }))
         },
         giftsService: {

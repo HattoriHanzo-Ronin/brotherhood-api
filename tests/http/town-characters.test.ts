@@ -1,3 +1,8 @@
+import CvzEventsController from "../../src/controllers/cvz-events-controller.js";
+import DefaultCvzEventsFacade from "../../src/facades/impl/default-cvz-events-facade.js";
+import DefaultCvzEventsService from "../../src/services/impl/default-cvz-events-service.js";
+import type { CvzEvent } from "../../src/types/cvz-events/cvz-events-model.js";
+import createCvzEventsModel from "../fixtures/cvz-events-model.js";
 import { once } from "node:events";
 import { WebSocket } from "ws";
 import type { SocketNotificationEvent } from "../../src/types/socket-sessions/socket-notifications-publisher.js";
@@ -32,13 +37,14 @@ vi.mock("../../src/utils/logger/logger.js", () => ({
     default: { getLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }
 }));
 
+const EVENT: CvzEvent = { id: "9cc425f3-e016-4946-ad1f-d00f34a30650", name: "Festival", start_date: "2027-01-01", end_date: "2027-01-05" };
 const FIRST_ID = "3374f654-891e-4e8e-bbfb-e09cf75c3885";
 const SECOND_ID = "ba3afc64-2475-4547-bf02-0877afb20834";
 const GIFT_ID = "29ad105b-a382-4bbb-ac3e-860f78474042";
 const TODAY = "2026-12-11";
 const YESTERDAY = "2026-12-10";
 const TOMORROW = "2026-12-12";
-const CHARACTERS = [{ id: FIRST_ID, name: "Ada" }, { id: SECOND_ID, name: "Bram" }];
+const CHARACTERS: TownCharacter[] = [{ id: FIRST_ID, name: "Ada", event_id: null, event: null }, { id: SECOND_ID, name: "Bram", event_id: null, event: null }];
 const GIFT = { id: GIFT_ID, name: "Apple", friendship_points: 5, gems: 0, gold: null };
 const SHARED_GIFT: Gift = { id: GIFT_ID, name: GIFT.name, gems: GIFT.gems, gold: GIFT.gold };
 const PNG_IMAGE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64");
@@ -56,6 +62,7 @@ const INTERACTIONS: (UserCharacterInteraction & { userId: string })[] = [
 ];
 
 type CharacterTransaction = {
+    events: Map<string, CvzEvent>;
     characters: Map<string, TownCharacter>;
     interactions: (UserCharacterInteraction & { userId: string })[];
     gifts: Map<string, Gift>;
@@ -85,6 +92,7 @@ describe("Town characters and gifts HTTP", () => {
         rejectGiftWrites = false;
         deliveredEvents = [];
         afterCharactersRead = undefined;
+        let events = new Map([[EVENT.id, EVENT]]);
         let characters = new Map(CHARACTERS.map((character) => [character.id, character]));
         let gifts = new Map<string, Gift>([
             [GIFT_ID, SHARED_GIFT],
@@ -101,10 +109,11 @@ describe("Town characters and gifts HTTP", () => {
         function tx<Result>(callback: (clientTx: CharacterTransaction) => Result | Promise<Result>): Promise<Result> {
             const transaction = pendingTransaction.then(async () => {
                 const clientTx: CharacterTransaction = {
-                    characters: new Map(characters), gifts: new Map(gifts), characterGifts: new Map(characterGifts), notifications: [],
+                    events: new Map(events), characters: new Map(characters), gifts: new Map(gifts), characterGifts: new Map(characterGifts), notifications: [],
                     giftVersion, giftsChanged: false, interactions: [...interactions]
                 };
                 const result = await callback(clientTx);
+                events = clientTx.events;
                 characters = clientTx.characters;
                 gifts = clientTx.gifts;
                 characterGifts = clientTx.characterGifts;
@@ -178,29 +187,41 @@ describe("Town characters and gifts HTTP", () => {
             townCharactersService: new DefaultTownCharactersService<CharacterTransaction>({
                 townCharactersModel: {
                     getAll: async (params) => {
-                        const result = [...(params?.clientTx.characters ?? characters).values()];
+                        const snapshot = params?.clientTx ?? { characters, events };
+                        const result = [...snapshot.characters.values()].map((character) => {
+                            return { ...character, event: character.event_id ? snapshot.events.get(character.event_id) ?? null : null };
+                        });
                         await afterCharactersRead?.();
                         return result;
                     },
                     getById: async ({ clientTx: { characters }, id }) => characters.get(id.toLowerCase()) ?? null,
-                    async insert({ clientTx: { characters }, character }) {
+                    async insert({ clientTx: { characters, events }, character }) {
                         if ([...characters.values()].some(({ name }) => name === character.name)) {
                             throw Object.assign(new DatabaseError("Duplicate name", 0, "error"), {
                                 code: "23505", constraint: "town_characters_name_key"
                             });
                         }
 
-                        const created = { id: randomUUID(), ...character };
+                        if (character.event_id && !events.has(character.event_id)) {
+                            throw Object.assign(new DatabaseError("Unknown event", 0, "error"), { code: "23503", constraint: "town_characters_event_id_fkey" });
+                        }
+
+                        const created = { id: randomUUID(), ...character, event_id: character.event_id ?? null, event: character.event_id ? events.get(character.event_id) ?? null : null };
                         characters.set(created.id, created);
                         return created;
                     },
-                    async update({ clientTx: { characters }, id, data: { name } }) {
+                    async update({ clientTx: { characters, events }, id, data: { name, event_id } }) {
                         const current = characters.get(id);
                         if (!current) {
                             return null;
                         }
 
-                        const updated = { id, name: name ?? current.name };
+                        const updated = { ...current, name: name ?? current.name, event_id: event_id === undefined ? current.event_id : event_id };
+                        if (updated.event_id && !events.has(updated.event_id)) {
+                            throw Object.assign(new DatabaseError("Unknown event", 0, "error"), { code: "23503", constraint: "town_characters_event_id_fkey" });
+                        }
+
+                        updated.event = updated.event_id ? events.get(updated.event_id) ?? null : null;
                         characters.set(id, updated);
                         return updated;
                     },
@@ -305,19 +326,23 @@ describe("Town characters and gifts HTTP", () => {
                 entityError: PostgresErrors.userCharacterInteractions
             }),
             townCharactersMapper: DefaultTownCharactersMapper,
-            readSnapshot: (callback) => callback({ characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false, interactions }),
+            readSnapshot: (callback) => callback({ events, characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false, interactions }),
             tx
         });
         app = await createAuthTestApp(socketSessionsService, undefined, undefined,
             new TownCharactersController({ townCharactersFacade }),
             new GiftsController({ giftsFacade: new DefaultGiftsFacade({
                 giftsService, tx,
-                readSnapshot: (callback) => callback({ characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false, interactions }),
+                readSnapshot: (callback) => callback({ events, characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false, interactions }),
                 dataVersionsFacade: {
                     async getById({ clientTx }) { return { version: clientTx.giftVersion.toString() }; },
                     async getChanged({ clientTx }) { return clientTx.giftsChanged ? { gifts: clientTx.giftVersion.toString() } : {}; }
                 },
                 socketNotificationsPublisher: { async publish({ clientTx, event }) { clientTx.notifications.push(event); } }
+            }) }), undefined, undefined, new CvzEventsController({ cvzEventsFacade: new DefaultCvzEventsFacade({
+                cvzEventsService: new DefaultCvzEventsService({ cvzEventsModel: createCvzEventsModel<CharacterTransaction>() }),
+                readSnapshot: (callback) => callback({ events, characters, gifts, characterGifts, notifications: [], giftVersion, giftsChanged: false, interactions }),
+                tx
             }) }));
     });
 
@@ -325,6 +350,42 @@ describe("Town characters and gifts HTTP", () => {
         await app.close();
         await rm(imageDirectory, { recursive: true, force: true });
         vi.useRealTimers();
+    });
+
+    it("associates events without changing names, gifts or interactions and exposes metadata to CVZ readers", async () => {
+        const manager = await login("manager");
+        const cvz = await login("cvz");
+        const createdResponse = await app.request("/town-characters", {
+            method: "POST", ...json({ name: "Seasonal", gifts: [BREAD], event_id: EVENT.id }, manager)
+        });
+        expect(createdResponse.status).toBe(201);
+        const created = await createdResponse.json();
+        expect(created).toEqual({ id: expect.any(String), name: "Seasonal", event_id: EVENT.id, event: EVENT, gifts: [BREAD_RESPONSE] });
+        const path = `/town-characters/${FIRST_ID}`;
+        const attached = await app.request(path, { method: "PATCH", ...json({ event_id: EVENT.id.toUpperCase() }, manager) });
+        expect(await attached.json()).toEqual({ ...CHARACTERS[0], event_id: EVENT.id, event: EVENT, gifts: [GIFT] });
+        const preserved = await app.request(path, { method: "PUT", ...json({ name: "Ada II" }, manager) });
+        expect(await preserved.json()).toEqual({ ...CHARACTERS[0], name: "Ada II", event_id: EVENT.id, event: EVENT, gifts: [GIFT] });
+        const changedEvent = await app.request(`/cvz-events/${EVENT.id}`, { method: "PATCH", ...json({ name: "Winter" }, manager) });
+        expect(changedEvent.status).toBe(200);
+        expect((await app.request("/cvz-events", json(undefined, cvz))).status).toBe(403);
+        const listed = await (await app.request("/town-characters", json(undefined, cvz))).json();
+        expect(listed.find(({ id }: TownCharacter) => id === FIRST_ID)).toEqual({
+            ...CHARACTERS[0], name: "Ada II", event_id: EVENT.id, event: { ...EVENT, name: "Winter" }, gifts: [GIFT],
+            interaction: { last_gift_date: YESTERDAY, last_talk_date: null }
+        });
+        const removed = await app.request(path, { method: "PUT", ...json({ event_id: null }, manager) });
+        expect(await removed.json()).toEqual({ ...CHARACTERS[0], name: "Ada II", gifts: [GIFT] });
+        for (const method of ["POST", "PATCH"]) {
+            const response = await app.request(method === "POST" ? "/town-characters" : path, {
+                method, ...json({ name: "Missing event", gifts: [], event_id: randomUUID() }, manager)
+            });
+            expect(response.status).toBe(404);
+            expect(await response.json()).toMatchObject({ code: "EVENT_NOT_FOUND" });
+        }
+
+        expect((await (await app.request("/town-characters", json(undefined, cvz))).json()).find(({ id }: TownCharacter) => id === FIRST_ID)).toMatchObject({ name: "Ada II", event_id: null, gifts: [GIFT] });
+        expect(deliveredEvents).toEqual([]);
     });
 
     it("lists characters with gifts and only the authenticated CVZ user's interaction dates", async () => {
@@ -455,7 +516,7 @@ describe("Town characters and gifts HTTP", () => {
         for (const [method, nextName] of [["PATCH", "Dara"], ["PUT", "Elia"]]) {
             const response = await app.request(path, { method, ...json({ name: nextName }, access) });
             expect(response.status).toBe(200);
-            expect(await response.json()).toEqual({ id, name: nextName, gifts });
+            expect(await response.json()).toEqual({ id, name: nextName, event_id: null, event: null, gifts });
         }
 
         const changedGift = { ...BREAD, friendship_points: 20 };
@@ -465,6 +526,8 @@ describe("Town characters and gifts HTTP", () => {
         expect(await updated.json()).toEqual({
             id,
             name: "Elia",
+            event_id: null,
+            event: null,
             gifts: [
                 { ...BREAD_RESPONSE, friendship_points: changedGift.friendship_points },
                 { id: BOWL_ID, name: "Bowl", friendship_points: 3, gems: null, gold: null }
@@ -472,7 +535,7 @@ describe("Town characters and gifts HTTP", () => {
         });
         const cleared = await app.request(path, { method: "PUT", ...json({ gifts: [] }, access) });
         expect(cleared.status).toBe(200);
-        expect(await cleared.json()).toEqual({ id, name: "Elia", gifts: [] });
+        expect(await cleared.json()).toEqual({ id, name: "Elia", event_id: null, event: null, gifts: [] });
 
         const deleted = await app.request(path, { method: "DELETE", headers: { Cookie: access } });
         expect(deleted.status).toBe(200);
