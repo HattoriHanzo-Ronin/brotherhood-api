@@ -1,3 +1,5 @@
+import type { CvzClanData } from "../cvz-clan-members/cvz-clan-members-model.js";
+
 export type User = {
     id: string;
     username: string;
@@ -8,7 +10,7 @@ export type User = {
     updated_at: Date;
 };
 
-export type UserBasicInfo = Omit<User, "password"> & { secondary_account_id: string | null };
+export type UserBasicInfo = Omit<User, "password"> & { secondary_account_id: string | null; cvz_clan_data?: CvzClanData | null };
 
 export type UserAuthentication = Pick<User, "id" | "username" | "active">;
 

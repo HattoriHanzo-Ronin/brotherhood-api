@@ -1,3 +1,4 @@
+import CvzClanMembersController from "../../src/controllers/cvz-clan-members-controller.js";
 import ForumGroupsController from "../../src/controllers/forum-groups-controller.js";
 import ForumCategoriesController from "../../src/controllers/forum-categories-controller.js";
 import ForumThreadsController from "../../src/controllers/forum-threads-controller.js";
@@ -105,7 +106,8 @@ export async function createAuthTestApp(
         forumCategoriesController: new ForumCategoriesController({ forumCategoriesFacade: { getAll: vi.fn(), getById: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() } }),
         forumThreadsController: new ForumThreadsController({ forumThreadsFacade: { getAll: vi.fn(), getById: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() } }),
         forumPostsController: new ForumPostsController({ forumPostsFacade: { getAll: vi.fn(), getById: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), listImages: vi.fn(), getImage: vi.fn(), uploadImage: vi.fn(), deleteImage: vi.fn() } }),
-    }
+    },
+    cvzClanMembersController = new CvzClanMembersController({ cvzClanMembersFacade: { create: vi.fn(), update: vi.fn() } })
 ) {
     let state: TestTransaction = {
         users: new Map([
@@ -284,6 +286,7 @@ export async function createAuthTestApp(
     });
     const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
     const app = createApp({
+        cvzClanMembersController,
         ...forumControllers,
         cvzEventsController,
         giftsController,

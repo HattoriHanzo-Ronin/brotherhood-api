@@ -14,7 +14,15 @@ const { basicInfo, authentication, insert, update } = USERS_COLUMNS;
  */
 export default class DefaultUsersModel implements UsersModel<ITask<unknown>> {
     private static readonly USER_INFO_COLUMNS = `${basicInfo.names},
-        (select secondary.id from users as secondary where secondary.main_account_id = users.id) as secondary_account_id`;
+        (select secondary.id from users as secondary where secondary.main_account_id = users.id) as secondary_account_id,
+        (select jsonb_build_object(
+            'last_updated', member.last_updated::text,
+            'experience_contributed', member.experience_contributed::text,
+            'is_officer', member.is_officer,
+            'last_officer_date', member.last_officer_date::text,
+            'max_wave', member.max_wave,
+            'max_power', member.max_power::text
+        ) from cvz_clan_members as member where member.user_id = users.id) as cvz_clan_data`;
 
     constructor(private readonly db: IDatabase<unknown>) {}
 

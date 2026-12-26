@@ -15,9 +15,10 @@ export default class DefaultUsersMapper {
     }
 
     static userInfoToDomain({ source }: UserMapperParams) {
-        const { main_account_id, secondary_account_id, ...user } = source;
+        const { main_account_id, secondary_account_id, cvz_clan_data, ...user } = source;
         return {
             ...user,
+            ...(cvz_clan_data ? { cvz_clan_data } : {}),
             ...(main_account_id ? { main_account_id } : {}),
             ...(secondary_account_id ? { secondary_account_id } : {})
         };

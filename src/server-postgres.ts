@@ -1,3 +1,7 @@
+import CvzClanMembersController from "./controllers/cvz-clan-members-controller.js";
+import DefaultCvzClanMembersModel from "./models/impl/postgres/cvz-clan-members/default-cvz-clan-members-model.js";
+import DefaultCvzClanMembersService from "./services/impl/default-cvz-clan-members-service.js";
+import DefaultCvzClanMembersFacade from "./facades/impl/default-cvz-clan-members-facade.js";
 import DefaultForumImagesService from "./services/impl/default-forum-images-service.js";
 import ForumGroupsController from "./controllers/forum-groups-controller.js";
 import DefaultForumGroupsModel from "./models/impl/postgres/forum-groups/default-forum-groups-model.js";
@@ -204,7 +208,12 @@ const forumThreadsFacade = new DefaultForumThreadsFacade({ forumThreadsService, 
 const forumPostsFacade = new DefaultForumPostsFacade({ forumPostsService, forumImagesService, forumThreadsService, readSnapshot, tx });
 
 const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
+const cvzClanMembersFacade = new DefaultCvzClanMembersFacade({
+    cvzClanMembersService: new DefaultCvzClanMembersService({ cvzClanMembersModel: new DefaultCvzClanMembersModel(), entityError: PostgresErrors.cvzClanMembers }),
+    dataVersionsFacade, socketNotificationsPublisher, tx
+});
 const app = createApp({
+    cvzClanMembersController: new CvzClanMembersController({ cvzClanMembersFacade }),
     forumGroupsController: new ForumGroupsController({ forumGroupsFacade }),
     forumCategoriesController: new ForumCategoriesController({ forumCategoriesFacade }),
     forumThreadsController: new ForumThreadsController({ forumThreadsFacade }),
