@@ -153,9 +153,10 @@ export async function createAuthTestApp(
             const { users } = params?.clientTx ?? state;
             return [...users.values()].map((user) => publicUser(user, users));
         }),
-        getById: vi.fn(async ({ id }) => {
-            const user = state.users.get(id);
-            return user ? publicUser(user, state.users) : null;
+        getById: vi.fn(async ({ id, clientTx }) => {
+            const { users } = clientTx ?? state;
+            const user = users.get(id);
+            return user ? publicUser(user, users) : null;
         }),
         authenticate: vi.fn(async ({ username, password }) => {
             const user = [...state.users.values()].find((candidate) => candidate.username === username && candidate.password === password);

@@ -2,7 +2,7 @@ import type { UserAcl, UserRolesMapperParams } from "../../types/user-roles/user
 import type { Role, UserRole } from "../../types/user-roles/user-roles-model.js";
 import { USER_ROLE } from "../../config/constants.js";
 
-const { admin, cvz } = USER_ROLE;
+const { admin } = USER_ROLE;
 
 /**
  * Default user roles mapper
@@ -10,13 +10,15 @@ const { admin, cvz } = USER_ROLE;
  * @author HattoriHanzo-Ronin
  */
 export default class DefaultUserRolesMapper {
+    private static readonly USER_ROLES = Object.values(USER_ROLE);
+
     static rolesByUsersToDomain(source: UserRole[]) {
         const aclByUser = new Map<string, UserAcl>();
         for (const { user_id: userId, role, scope } of source) {
             const acl = aclByUser.get(userId);
             if (role === admin) {
                 const roles = [...(acl?.roles ?? []), role];
-                const adminScope = scope?.split(",").filter((value): value is Role => value === admin || value === cvz);
+                const adminScope = scope?.split(",").filter((value): value is Role => DefaultUserRolesMapper.USER_ROLES.some((role) => role === value));
                 aclByUser.set(userId, { roles, scope: adminScope });
                 continue;
             }

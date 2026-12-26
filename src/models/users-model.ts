@@ -1,4 +1,4 @@
-import type { GetAllUsersParams, InsertUserParams, PasswordCheckResult, UpdateUserParams, UserAuthentication, UserBasicInfo, UserCredentials, DeleteUserParams, UserId, UserPasswordCheck } from "../types/users/users-model.js";
+import type { GetAllUsersParams, InsertUserParams, PasswordCheckResult, UpdateUserParams, UserAuthentication, UserBasicInfo, UserCredentials, DeleteUserParams, GetUserByIdParams, UserId, UserPasswordCheck } from "../types/users/users-model.js";
 
 export default interface UsersModel<Transaction> {
     /**
@@ -13,9 +13,11 @@ export default interface UsersModel<Transaction> {
      * Returns a user by identifier
      *
      * @param params.id User identifier
+     * @param [params.clientTx] Transaction client
+     * @param [params.lock] Locks the user row within the transaction
      * @returns User data
      */
-    getById(params: UserId): Promise<UserBasicInfo | null>;
+    getById(params: GetUserByIdParams<Transaction>): Promise<UserBasicInfo | null>;
 
     /**
      * Authenticates a user
