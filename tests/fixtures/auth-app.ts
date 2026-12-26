@@ -1,3 +1,7 @@
+import ForumGroupsController from "../../src/controllers/forum-groups-controller.js";
+import ForumCategoriesController from "../../src/controllers/forum-categories-controller.js";
+import ForumThreadsController from "../../src/controllers/forum-threads-controller.js";
+import ForumPostsController from "../../src/controllers/forum-posts-controller.js";
 import CvzEventsController from "../../src/controllers/cvz-events-controller.js";
 import SquadCatSkinsController from "../../src/controllers/squad-cat-skins-controller.js";
 import GiftsController from "../../src/controllers/gifts-controller.js";
@@ -95,7 +99,13 @@ export async function createAuthTestApp(
     squadCatSkinsController = new SquadCatSkinsController({
         squadCatSkinsFacade: { getImage: vi.fn(), saveImage: vi.fn(), getAll: async () => [], create: vi.fn(), update: vi.fn(), delete: vi.fn() }
     }),
-    cvzEventsController = new CvzEventsController({ cvzEventsFacade: { getAll: async () => [], create: vi.fn(), update: vi.fn() } })
+    cvzEventsController = new CvzEventsController({ cvzEventsFacade: { getAll: async () => [], create: vi.fn(), update: vi.fn() } }),
+    forumControllers = {
+        forumGroupsController: new ForumGroupsController({ forumGroupsFacade: { getAll: vi.fn(), getById: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() } }),
+        forumCategoriesController: new ForumCategoriesController({ forumCategoriesFacade: { getAll: vi.fn(), getById: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() } }),
+        forumThreadsController: new ForumThreadsController({ forumThreadsFacade: { getAll: vi.fn(), getById: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() } }),
+        forumPostsController: new ForumPostsController({ forumPostsFacade: { getAll: vi.fn(), getById: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), listImages: vi.fn(), getImage: vi.fn(), uploadImage: vi.fn(), deleteImage: vi.fn() } }),
+    }
 ) {
     let state: TestTransaction = {
         users: new Map([
@@ -273,6 +283,7 @@ export async function createAuthTestApp(
     });
     const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
     const app = createApp({
+        ...forumControllers,
         cvzEventsController,
         giftsController,
         squadCatsController,

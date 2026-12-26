@@ -1,4 +1,4 @@
-const USER_ROLE = Object.freeze({ admin: "ADMIN", cvz: "CVZ" } as const);
+const USER_ROLE = Object.freeze({ admin: "ADMIN", cvz: "CVZ", forum: "FORUM" } as const);
 
 const AUTH_COOKIE = Object.freeze({ access: "access_token", refresh: "refresh_token" } as const);
 

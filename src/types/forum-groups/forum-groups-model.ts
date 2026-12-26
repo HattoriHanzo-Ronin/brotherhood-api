@@ -1,0 +1,10 @@
+export type ForumGroup = { id: string; name: string; position: number };
+export type ForumGroupId = Pick<ForumGroup, "id">;
+export type ForumGroupData = Pick<ForumGroup, "name" | "position">;
+export type UpdateForumGroupData = Partial<ForumGroupData>;
+export type ForumGroupTransaction<Transaction> = { clientTx: Transaction };
+export type GetAllForumGroupsParams<Transaction> = ForumGroupTransaction<Transaction>;
+export type GetForumGroupParams<Transaction> = ForumGroupId & ForumGroupTransaction<Transaction> & { lock?: boolean };
+export type CreateForumGroupParams<Transaction> = ForumGroupTransaction<Transaction> & { group: ForumGroupData };
+export type UpdateForumGroupParams<Transaction> = ForumGroupId & ForumGroupTransaction<Transaction> & { data: UpdateForumGroupData };
+export type DeleteForumGroupParams<Transaction> = ForumGroupId & ForumGroupTransaction<Transaction>;

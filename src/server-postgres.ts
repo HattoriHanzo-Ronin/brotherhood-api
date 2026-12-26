@@ -1,3 +1,20 @@
+import DefaultForumImagesService from "./services/impl/default-forum-images-service.js";
+import ForumGroupsController from "./controllers/forum-groups-controller.js";
+import DefaultForumGroupsModel from "./models/impl/postgres/forum-groups/default-forum-groups-model.js";
+import DefaultForumGroupsService from "./services/impl/default-forum-groups-service.js";
+import DefaultForumGroupsFacade from "./facades/impl/default-forum-groups-facade.js";
+import ForumCategoriesController from "./controllers/forum-categories-controller.js";
+import DefaultForumCategoriesModel from "./models/impl/postgres/forum-categories/default-forum-categories-model.js";
+import DefaultForumCategoriesService from "./services/impl/default-forum-categories-service.js";
+import DefaultForumCategoriesFacade from "./facades/impl/default-forum-categories-facade.js";
+import ForumThreadsController from "./controllers/forum-threads-controller.js";
+import DefaultForumThreadsModel from "./models/impl/postgres/forum-threads/default-forum-threads-model.js";
+import DefaultForumThreadsService from "./services/impl/default-forum-threads-service.js";
+import DefaultForumThreadsFacade from "./facades/impl/default-forum-threads-facade.js";
+import ForumPostsController from "./controllers/forum-posts-controller.js";
+import DefaultForumPostsModel from "./models/impl/postgres/forum-posts/default-forum-posts-model.js";
+import DefaultForumPostsService from "./services/impl/default-forum-posts-service.js";
+import DefaultForumPostsFacade from "./facades/impl/default-forum-posts-facade.js";
 import SquadCatSkinsController from "./controllers/squad-cat-skins-controller.js";
 import DefaultSquadCatSkinsFacade from "./facades/impl/default-squad-cat-skins-facade.js";
 import DefaultSquadCatSkinsModel from "./models/impl/postgres/squad-cat-skins/default-squad-cat-skins-model.js";
@@ -69,7 +86,7 @@ import JwtProvider from "./utils/token-providers/impl/jwt-token-provider.js";
 import type { AuthAccessTokenPayload, AuthRefreshTokenPayload, VerifiedAccessToken } from "./types/auth/auth-facade.js";
 
 const { serviceStartFailed } = LOG_EVENT;
-const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn, socketSessionLimits, socketPingTimeout, logDirectory, imageDirectory } = ENV;
+const { port, dbHost, dbPort, dbUser, dbName, appOrigin, secureCookies, jwtAccessTokenExpiresIn, jwtRefreshTokenExpiresIn, socketSessionLimits, socketPingTimeout, logDirectory, imageDirectory, imageConverterOrigin } = ENV;
 const { passDb, jwtSecret, refreshJwtSecret } = SECRETS;
 const lifetimes = { access: jwtAccessTokenExpiresIn, refresh: jwtRefreshTokenExpiresIn };
 const logger = Logger.getLogger({ name: "server" });
@@ -174,8 +191,25 @@ const squadCatsFacade = new DefaultSquadCatsFacade({
     readSnapshot,
     tx
 });
+
+const forumGroupsService = new DefaultForumGroupsService({ forumGroupsModel: new DefaultForumGroupsModel(), entityError: PostgresErrors.forumGroups });
+const forumCategoriesService = new DefaultForumCategoriesService({ forumCategoriesModel: new DefaultForumCategoriesModel(), entityError: PostgresErrors.forumCategories });
+const forumThreadsService = new DefaultForumThreadsService({ forumThreadsModel: new DefaultForumThreadsModel(), entityError: PostgresErrors.forumThreads });
+const forumPostsService = new DefaultForumPostsService({ forumPostsModel: new DefaultForumPostsModel(), entityError: PostgresErrors.forumPosts });
+const forumImagesDirectory = join(imageDirectory, "forum-images");
+const forumImagesService = new DefaultForumImagesService({ imageDirectory: forumImagesDirectory, converterOrigin: imageConverterOrigin });
+const forumGroupsFacade = new DefaultForumGroupsFacade({ forumGroupsService, forumImagesService, forumCategoriesService, forumThreadsService, forumPostsService, readSnapshot, tx });
+const forumCategoriesFacade = new DefaultForumCategoriesFacade({ forumCategoriesService, forumThreadsService, forumPostsService, forumImagesService, readSnapshot, tx });
+const forumThreadsFacade = new DefaultForumThreadsFacade({ forumThreadsService, forumImagesService, forumCategoriesService, forumPostsService, readSnapshot, tx });
+const forumPostsFacade = new DefaultForumPostsFacade({ forumPostsService, forumImagesService, forumThreadsService, readSnapshot, tx });
+
 const logsFacade = new DefaultLogsFacade({ logsService: new DefaultLogsService({ logDirectory }), socketSessionsFacade });
 const app = createApp({
+    forumGroupsController: new ForumGroupsController({ forumGroupsFacade }),
+    forumCategoriesController: new ForumCategoriesController({ forumCategoriesFacade }),
+    forumThreadsController: new ForumThreadsController({ forumThreadsFacade }),
+    forumPostsController: new ForumPostsController({ forumPostsFacade }),
+
     cvzEventsController: new CvzEventsController({ cvzEventsFacade }),
     giftsController: new GiftsController({ giftsFacade }),
     squadCatsController: new SquadCatsController({ squadCatsFacade }),
@@ -203,5 +237,5 @@ server.once("close", () => {
     logsFacade.stopWatching();
     void socketNotificationsPublisher.close();
 });
-await Promise.all([characterImagesDirectory, squadCatImagesDirectory, squadCatSkinImagesDirectory].map((directory) => mkdir(directory, { recursive: true })));
+await Promise.all([characterImagesDirectory, squadCatImagesDirectory, squadCatSkinImagesDirectory, forumImagesDirectory].map((directory) => mkdir(directory, { recursive: true })));
 server.listen(port);

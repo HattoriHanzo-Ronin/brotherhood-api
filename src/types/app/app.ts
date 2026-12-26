@@ -1,3 +1,7 @@
+import type ForumGroupsController from "../../controllers/forum-groups-controller.js";
+import type ForumCategoriesController from "../../controllers/forum-categories-controller.js";
+import type ForumThreadsController from "../../controllers/forum-threads-controller.js";
+import type ForumPostsController from "../../controllers/forum-posts-controller.js";
 import type SquadCatSkinsController from "../../controllers/squad-cat-skins-controller.js";
 import type CvzEventsController from "../../controllers/cvz-events-controller.js";
 import type GiftsController from "../../controllers/gifts-controller.js";
@@ -11,6 +15,11 @@ import type TokenProvider from "../../utils/token-providers/token-provider.js";
 import type { AuthAccessTokenPayload, VerifiedAccessToken } from "../auth/auth-facade.js";
 
 export type AppDependencies = {
+    forumGroupsController: ForumGroupsController;
+    forumCategoriesController: ForumCategoriesController;
+    forumThreadsController: ForumThreadsController;
+    forumPostsController: ForumPostsController;
+
     cvzEventsController: CvzEventsController;
     giftsController: GiftsController;
     authController: AuthController;
