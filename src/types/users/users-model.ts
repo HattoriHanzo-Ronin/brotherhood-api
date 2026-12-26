@@ -26,4 +26,6 @@ export type UpdateUserParams<Transaction> = { clientTx: Transaction; id: string;
 
 export type DeleteUserParams<Transaction> = UserId & { clientTx?: Transaction };
 
+export type GetUserByIdParams<Transaction> = UserId & ({ clientTx?: Transaction; lock?: false } | { clientTx: Transaction; lock: true });
+
 export type GetAllUsersParams<Transaction> = { clientTx: Transaction };

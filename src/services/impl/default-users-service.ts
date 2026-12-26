@@ -1,6 +1,6 @@
 import type UsersService from "../users-service.js";
 import type { UsersServiceDependencies } from "../../types/users/default-users-service.js";
-import type { GetAllUsersParams, InsertUserParams, UpdateUserParams, UserCredentials, DeleteUserParams, UserId, UserPasswordCheck } from "../../types/users/users-model.js";
+import type { GetAllUsersParams, InsertUserParams, UpdateUserParams, UserCredentials, DeleteUserParams, GetUserByIdParams, UserPasswordCheck } from "../../types/users/users-model.js";
 import ApiError from "../../utils/error/api-error.js";
 import ValidateUtils from "../../utils/validate-utils.js";
 import API_ERROR from "../../config/errors.js";
@@ -19,8 +19,8 @@ export default class DefaultUsersService<Transaction> implements UsersService<Tr
         return this.dependencies.usersModel.getAll(params);
     }
 
-    async getById({ id }: UserId) {
-        const result = await this.dependencies.usersModel.getById({ id });
+    async getById(params: GetUserByIdParams<Transaction>) {
+        const result = await this.dependencies.usersModel.getById(params);
         ApiError.handle([
             {
                 condition: !result,

@@ -2,7 +2,7 @@ import pgPromise from "pg-promise";
 import type { IDatabase, ITask } from "pg-promise";
 import PostgresClient from "../../../../utils/connection/postgres/postgres-client.js";
 import USERS_COLUMNS from "./columns.js";
-import type { GetAllUsersParams, InsertUserParams, PasswordCheckResult, UpdateUserParams, UserAuthentication, UserBasicInfo, UserCredentials, DeleteUserParams, UserId, UserPasswordCheck } from "../../../../types/users/users-model.js";
+import type { GetAllUsersParams, InsertUserParams, PasswordCheckResult, UpdateUserParams, UserAuthentication, UserBasicInfo, UserCredentials, DeleteUserParams, GetUserByIdParams, UserId, UserPasswordCheck } from "../../../../types/users/users-model.js";
 import type UsersModel from "../../../users-model.js";
 
 const { basicInfo, authentication, insert, update } = USERS_COLUMNS;
@@ -22,8 +22,8 @@ export default class DefaultUsersModel implements UsersModel<ITask<unknown>> {
         return (params?.clientTx ?? this.db).any<UserBasicInfo>(`select ${DefaultUsersModel.USER_INFO_COLUMNS} from users`);
     }
 
-    getById({ id }: UserId) {
-        return this.db.oneOrNone<UserBasicInfo>(`select ${DefaultUsersModel.USER_INFO_COLUMNS} from users where id = $1`, [
+    getById({ id, clientTx, lock }: GetUserByIdParams<ITask<unknown>>) {
+        return (clientTx ?? this.db).oneOrNone<UserBasicInfo>(`select ${DefaultUsersModel.USER_INFO_COLUMNS} from users where id = $1${lock ? " for update" : ""}`, [
             id
         ]);
     }

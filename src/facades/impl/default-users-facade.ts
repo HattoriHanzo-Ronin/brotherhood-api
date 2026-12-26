@@ -4,7 +4,6 @@ import type UsersFacade from "../users-facade.js";
 import type { ChangePasswordParams, CreateUserParams, GetUserParams, GetUserWithoutAuthParams, UpdatedUserResponse, UpdateUserParams, UserResponse } from "../../types/users/users-facade.js";
 import type { UserCredentials } from "../../types/users/users-model.js";
 import type { MappedUser } from "../../types/users/users-mapper.js";
-import type { Role } from "../../types/user-roles/user-roles-model.js";
 import ApiError from "../../utils/error/api-error.js";
 import { SOCKET_ENTITY, USER_ROLE } from "../../config/constants.js";
 import API_ERROR from "../../config/errors.js";
@@ -40,8 +39,8 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
     async getById(params: GetUserParams): Promise<UserResponse>;
     async getById({ authUser, id }: GetUserParams) {
         const result = await this.dependencies.usersService.getById({ id });
-        const aclByUser = await this.dependencies.userRolesFacade.getByUsers({ usersId: [id] });
-        const user = this.dependencies.usersMapper.userToDomain({ source: result, acl: aclByUser.get(id) });
+        const aclByUser = await this.dependencies.userRolesFacade.getByUsers({ usersId: [result.id] });
+        const user = this.dependencies.usersMapper.userToDomain({ source: result, acl: aclByUser.get(result.id) });
         ApiError.handle([
             {
                 condition: Boolean(authUser && !this.allowedManage({ authUser, userRoles: user.roles })),
@@ -69,8 +68,8 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
         const { scope: authScope } = authUser;
         const superAdmin = authScope?.includes(admin);
         if (!superAdmin) {
-            this.forbiddenError({ condition: userRoles || userScope });
-            userRoles = authScope;
+            this.forbiddenError({ condition: !authScope?.length || userScope || (roles && !this.allowedManage({ authUser, userRoles: roles })) });
+            userRoles = roles ?? authScope;
         }
 
         if (newUser.main_account_id) {
@@ -93,129 +92,91 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
     }
 
     async update({ authUser, data, changePassword = false }: UpdateUserParams) {
-        let userRoles: Role[];
-        let userScope: Role[] | undefined;
         const { id: updatedUserId, roles: updatedUserRoles, scope: updatedUserScope, ...newData } = data;
         const { id: authUserId, roles: authUserRoles, scope: authUserScope } = authUser;
         const { active, password } = newData;
-        const isAdmin = authUserRoles.some((role) => role === admin);
+        const isAdmin = authUserRoles.includes(admin);
         const superAdmin = authUserScope?.includes(admin);
-        const isSelf = authUserId === updatedUserId;
+        const isSelf = authUserId === updatedUserId.toLowerCase();
         const updatesActive = active != null;
-        const user = await this.dependencies.usersService.getById({ id: updatedUserId });
-        if (isAdmin) {
-            const aclByUser = await this.dependencies.userRolesFacade.getByUsers({ usersId: [updatedUserId] });
-            const { roles: tempRoles, scope: tempScope } = this.dependencies.usersMapper.userToDomain({
-                source: user,
-                acl: aclByUser.get(updatedUserId)
+        const { usersService, usersMapper, userRolesFacade, tx } = this.dependencies;
+
+        if (!isAdmin) {
+            this.forbiddenError({
+                condition: updatedUserRoles || updatedUserScope || updatesActive || newData.main_account_id !== undefined ||
+                    !isSelf || (password && !changePassword)
             });
-            userRoles = tempRoles;
-            userScope = tempScope;
         }
 
-        ApiError.handle([
-            {
-                condition: !isAdmin,
-                execute: () => {
-                    this.forbiddenError({
-                        condition:
-                            updatedUserRoles ||
-                            updatedUserScope ||
-                            updatesActive ||
-                            newData.main_account_id !== undefined ||
-                            !isSelf ||
-                            (password && !changePassword)
-                    });
-                }
-            },
-            {
-                condition: isAdmin,
-                execute: () => {
-                    this.forbiddenError({
-                        condition: isSelf && (updatesActive || (password && !changePassword))
-                    });
-                    ApiError.handle([
-                        {
-                            condition: !superAdmin,
-                            execute: () => {
-                                this.forbiddenError({
-                                    condition:
-                                        updatedUserRoles ||
-                                        updatedUserScope ||
-                                        !this.allowedManage({ authUser, userRoles })
-                                });
-                            }
-                        },
-                        {
-                            condition: Boolean(superAdmin),
-                            execute: () => {
-                                const wouldLoseAdminScope =
-                                    userScope &&
-                                    userScope.includes(admin) &&
-                                    updatedUserScope &&
-                                    !updatedUserScope.includes(admin);
-                                const wouldLoseAdminRole =
-                                    isSelf &&
-                                    userRoles.includes(admin) &&
-                                    updatedUserRoles &&
-                                    !updatedUserRoles.some((role) => role === admin);
-                                this.forbiddenError({ condition: wouldLoseAdminScope || wouldLoseAdminRole });
-                                if (updatedUserScope && !(updatedUserRoles ?? userRoles).includes(admin)) {
-                                    throw new ApiError({
-                                        message: "Error al validar los datos",
-                                        status: 400,
-                                        apiError: validationFailed,
-                                        details: [{ field: "scope", message: "No se puede definir scope para un usuario que no sea administrador" }]
-                                    });
-                                }
-                            }
-                        }
-                    ]);
-                }
-            }
-        ]);
+        if (isAdmin) {
+            this.forbiddenError({
+                condition: (isSelf && (updatesActive || (password && !changePassword))) ||
+                    (!superAdmin && (updatedUserScope ||
+                        (updatedUserRoles && (isSelf || !this.allowedManage({ authUser, userRoles: updatedUserRoles })))))
+            });
+        }
+
         if (newData.main_account_id) {
             await this.getById({ authUser, id: newData.main_account_id });
         }
 
-        return this.dependencies.tx(async (clientTx) => {
-            const onlyUpdateAcl = Object.keys(newData).length === 0 && superAdmin;
-            const result = onlyUpdateAcl
-                ? user
-                : await this.dependencies.usersService.update({ clientTx, id: updatedUserId, data: newData });
+        return tx(async (clientTx) => {
+            const writesAcl = Boolean(updatedUserRoles || updatedUserScope);
+            const user = await usersService.getById({ id: updatedUserId, clientTx, lock: writesAcl });
+            const aclByUser = isAdmin ? await userRolesFacade.getByUsers({ usersId: [user.id], clientTx }) : undefined;
+            const { roles: userRoles, scope: userScope } = usersMapper.userToDomain({ source: user, acl: aclByUser?.get(user.id) });
+
+            if (isAdmin && !superAdmin) {
+                this.forbiddenError({ condition: !this.allowedManage({ authUser, userRoles }) });
+            }
+
+            if (isAdmin && superAdmin) {
+                const wouldLoseAdminScope = userScope?.includes(admin) && updatedUserScope && !updatedUserScope.includes(admin);
+                const wouldLoseAdminRole = isSelf && userRoles.includes(admin) && updatedUserRoles && !updatedUserRoles.includes(admin);
+                this.forbiddenError({ condition: wouldLoseAdminScope || wouldLoseAdminRole });
+
+                if (updatedUserScope && !(updatedUserRoles ?? userRoles).includes(admin)) {
+                    throw new ApiError({
+                        message: "Error al validar los datos",
+                        status: 400,
+                        apiError: validationFailed,
+                        details: [{ field: "scope", message: "No se puede definir scope para un usuario que no sea administrador" }]
+                    });
+                }
+            }
+
+            const onlyUpdateAcl = Object.keys(newData).length === 0 && (superAdmin || updatedUserRoles !== undefined);
+            const result = onlyUpdateAcl ? user : await usersService.update({ clientTx, id: user.id, data: newData });
             if (!result) {
                 throw new ApiError({ message: "El usuario no existe", status: 404, apiError: userNotFound });
             }
 
-            const basicResult = this.dependencies.usersMapper.userInfoToDomain({ source: result });
+            const basicResult = usersMapper.userInfoToDomain({ source: result });
             let response: UpdatedUserResponse = basicResult;
             if (!isAdmin) {
                 const { username } = result;
                 response = { username };
             }
 
-            if (isAdmin && superAdmin) {
-                response = { ...basicResult, roles: userRoles, scope: userScope };
-                const isUpdatedRoles =
-                    updatedUserRoles &&
-                    (updatedUserRoles.length !== userRoles.length ||
-                        !userRoles.every((role) => {
-                            return updatedUserRoles.some((updatedRole) => updatedRole === role);
-                        }));
-                const currentUserScope = userScope ?? [];
-                const isUpdatedScope =
-                    updatedUserScope &&
-                    (updatedUserScope.length !== currentUserScope.length ||
-                        !currentUserScope.every((scope) => updatedUserScope.includes(scope)));
-                if (isUpdatedRoles || isUpdatedScope) {
-                    const acl = await this.dependencies.userRolesFacade.replace({
-                        clientTx,
-                        userId: updatedUserId,
-                        roles: updatedUserRoles ?? userRoles,
-                        scope: updatedUserScope ?? userScope
-                    });
-                    response = this.dependencies.usersMapper.userToDomain({ source: result, acl });
-                }
+            if (isAdmin) {
+                response = this.filterAcl({ authUser, source: { ...basicResult, roles: userRoles, scope: userScope } });
+            }
+
+            const isUpdatedRoles = updatedUserRoles && (
+                updatedUserRoles.length !== userRoles.length || !userRoles.every((role) => updatedUserRoles.includes(role))
+            );
+            const currentUserScope = userScope ?? [];
+            const isUpdatedScope = updatedUserScope && (
+                updatedUserScope.length !== currentUserScope.length || !currentUserScope.every((role) => updatedUserScope.includes(role))
+            );
+            if (isUpdatedRoles || isUpdatedScope) {
+                const acl = await userRolesFacade.replace({
+                    clientTx,
+                    userId: user.id,
+                    roles: updatedUserRoles ?? userRoles,
+                    scope: updatedUserScope ?? userScope
+                });
+                response = this.filterAcl({ authUser, source: usersMapper.userToDomain({ source: result, acl }) });
             }
 
             const versions = await this.dependencies.dataVersionsFacade.getChanged({ clientTx });
@@ -249,13 +210,13 @@ export default class DefaultUsersFacade<Transaction> implements UsersFacade {
     }
 
     private filterAcl({ authUser, source }: FilterAclParams): UserResponse {
-        const canSeeAcl = !authUser || authUser.scope?.includes(admin);
-        if (canSeeAcl) {
+        const { scope } = authUser ?? {};
+        if (!authUser || scope?.includes(admin)) {
             return source;
         }
 
-        const result = { ...source };
-        delete result.roles;
+        const roles = source.roles?.filter((role) => scope?.includes(role)) ?? [];
+        const result = { ...source, roles };
         delete result.scope;
         return result;
     }
