@@ -43,6 +43,6 @@ export default defineConfig([
         }
     },
     {
-        ignores: ["coverage/**", "dist/**", "node_modules/**"]
+        ignores: ["coverage/**", "dist/**", "image-converter/dist/**", "node_modules/**"]
     }
 ]);
