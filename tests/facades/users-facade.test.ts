@@ -56,7 +56,7 @@ describe("DefaultUsersFacade", () => {
     it("reads users, roles and version through the same snapshot and filters limited administrators", async () => {
         const { facade, dependencies } = createFacade();
         await expect(facade.getAll({ authUser: LIMITED_ADMIN })).resolves.toEqual({
-            version: "9223372036854775807", data: [USER]
+            version: "9223372036854775807", data: [{ ...USER, roles: ["CVZ"] }]
         });
         expect(dependencies.readSnapshot).toHaveBeenCalledOnce();
         expect(dependencies.dataVersionsFacade.getById).toHaveBeenCalledWith({ id: "users", clientTx: CLIENT_TX });
@@ -73,10 +73,10 @@ describe("DefaultUsersFacade", () => {
         ]);
     });
 
-    it("inherits the limited administrator's scope on creation and hides ACL fields", async () => {
+    it("inherits the limited administrator's scope on creation and returns assigned roles", async () => {
         const { facade, dependencies } = createFacade();
         const user = { username: USER.username, password: "Abcd1234", active: true };
-        await expect(facade.create({ authUser: LIMITED_ADMIN, user })).resolves.toEqual(USER);
+        await expect(facade.create({ authUser: LIMITED_ADMIN, user })).resolves.toEqual({ ...USER, roles: ["CVZ"] });
         expect(dependencies.usersService.create).toHaveBeenCalledWith({ clientTx: CLIENT_TX, user });
         expect(dependencies.userRolesFacade.createMany).toHaveBeenCalledWith({
             clientTx: CLIENT_TX, userId: USER.id, roles: ["CVZ"], scope: undefined

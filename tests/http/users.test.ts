@@ -94,8 +94,7 @@ describe("Users HTTP", () => {
         const visible = await app.request("/users", { headers: { Cookie: scoped } });
         expect(visible.status).toBe(200);
         const [user] = await visible.json();
-        expect(user).toMatchObject({ id: CVZ_ID });
-        expect(user).not.toHaveProperty("roles");
+        expect(user).toMatchObject({ id: CVZ_ID, roles: ["CVZ"] });
         expect(user).not.toHaveProperty("scope");
         expect((await app.request(`/users/${ADMIN_ID}`, { headers: { Cookie: scoped } })).status).toBe(404);
         expect((await app.request("/users", { headers: { Cookie: cvz } })).status).toBe(403);
@@ -126,6 +125,22 @@ describe("Users HTTP", () => {
         expect(await updated.json()).toMatchObject({ id: SCOPED_ID, roles: ["ADMIN"], scope: ["ADMIN"] });
     });
 
+    it("persists a super administrator's own expanded scope and restores it on refresh", async () => {
+        const session = await app.request("/auth", { method: "POST", ...json({ username: "admin", password: PASSWORD }) });
+        expect(session.status).toBe(200);
+        const [access, refresh] = cookies(session);
+        const scope = ["ADMIN", "CVZ", "FORUM"];
+        const updated = await app.request("/users", {
+            method: "PATCH", ...json({ id: ADMIN_ID, roles: ["ADMIN"], scope }, access)
+        });
+        expect(updated.status).toBe(200);
+        expect(await updated.json()).toMatchObject({ id: ADMIN_ID, roles: ["ADMIN"], scope });
+
+        const renewed = await app.request("/auth/refresh", { method: "POST", headers: { Cookie: refresh } });
+        expect(renewed.status).toBe(200);
+        expect(await renewed.json()).toMatchObject({ user: { id: ADMIN_ID, roles: ["ADMIN"], scope } });
+    });
+
     it("inherits a scoped admin's roles and rolls back creation without roles", async () => {
         const admin = await login("admin");
         const scoped = await login("scoped");
@@ -142,6 +157,93 @@ describe("Users HTTP", () => {
         const afterFailure = await app.request("/users", { headers: { Cookie: admin } });
         expect(afterFailure.headers.get("Data-Version")).toBe("2");
         expect(await afterFailure.json()).not.toEqual(expect.arrayContaining([expect.objectContaining({ username: "without_role" })]));
+    });
+
+    it("restores an expanded FORUM scope and applies it to new users", async () => {
+        const admin = await login("admin");
+        const updated = await app.request("/users", {
+            method: "PATCH", ...json({ id: SCOPED_ID, scope: ["CVZ", "FORUM"] }, admin)
+        });
+        expect(updated.status).toBe(200);
+
+        const session = await app.request("/auth", { method: "POST", ...json({ username: "scoped", password: PASSWORD }) });
+        expect(session.status).toBe(200);
+        expect(await session.json()).toMatchObject({ user: { roles: ["ADMIN"], scope: ["CVZ", "FORUM"] } });
+        const [access] = cookies(session);
+        const created = await app.request("/users", {
+            method: "POST", ...json({ username: "forum_inherited", password: PASSWORD, active: true }, access)
+        });
+        expect(created.status).toBe(201);
+        const { id } = await created.json();
+        const inherited = await app.request(`/users/${id}`, { headers: { Cookie: admin } });
+        expect(await inherited.json()).toMatchObject({ roles: ["CVZ", "FORUM"] });
+    });
+
+    it("lets a limited administrator choose roles within scope and rejects assignments outside it", async () => {
+        const admin = await login("admin");
+        const cvzOnly = await login("scoped");
+        const cvzCreation = await app.request("/users", {
+            method: "POST",
+            ...json({ username: "cvz_only", password: PASSWORD, active: true, roles: ["CVZ"] }, cvzOnly)
+        });
+        expect(cvzCreation.status).toBe(201);
+        const cvzUser = await cvzCreation.json();
+        expect(cvzUser).toMatchObject({ roles: ["CVZ"] });
+        const cvzUpdate = await app.request("/users", {
+            method: "PATCH", ...json({ id: cvzUser.id, username: "cvz_renamed", roles: ["CVZ"] }, cvzOnly)
+        });
+        expect(cvzUpdate.status).toBe(200);
+        expect(await cvzUpdate.json()).toMatchObject({ username: "cvz_renamed", roles: ["CVZ"] });
+
+        const outsideScope = await app.request("/users", {
+            method: "PATCH", ...json({ id: CVZ_ID, roles: ["FORUM"] }, cvzOnly)
+        });
+        expect(outsideScope.status).toBe(403);
+        const granted = await app.request("/users", {
+            method: "PATCH", ...json({ id: SCOPED_ID, scope: ["CVZ", "FORUM"] }, admin)
+        });
+        expect(granted.status).toBe(200);
+        const scoped = await login("scoped");
+        const cvz = await login("cvz");
+        const user = { username: "forum_only", password: PASSWORD, active: true };
+        const created = await app.request("/users", { method: "POST", ...json({ ...user, roles: ["FORUM"] }, scoped) });
+        expect(created.status).toBe(201);
+        const createdUser = await created.json();
+        const { id } = createdUser;
+        expect(createdUser).toMatchObject({ roles: ["FORUM"] });
+        expect(createdUser).not.toHaveProperty("scope");
+        const visible = await app.request(`/users/${id}`, { headers: { Cookie: scoped } });
+        expect(visible.status).toBe(200);
+        expect(await visible.json()).toMatchObject({ id, roles: ["FORUM"] });
+        expect((await app.request(`/users/${id}`, { headers: { Cookie: cvzOnly } })).status).toBe(404);
+
+        for (const [cookie, body] of [
+            [scoped, { id: ADMIN_ID, roles: ["FORUM"] }],
+            [scoped, { id: SCOPED_ID, roles: ["FORUM"] }],
+            [scoped, { id, roles: ["ADMIN"], scope: ["FORUM"] }],
+            [scoped, { id, scope: ["FORUM"] }],
+            [cvz, { id: CVZ_ID, roles: ["FORUM"] }]
+        ] as const) {
+            const denied = await app.request("/users", { method: "PATCH", ...json(body, cookie) });
+            expect(denied.status).toBe(403);
+        }
+
+        const deniedCreation = await app.request("/users", {
+            method: "POST", ...json({ ...user, username: "outside_scope", roles: ["ADMIN"], scope: ["FORUM"] }, scoped)
+        });
+        expect(deniedCreation.status).toBe(403);
+        expect(await (await app.request(`/users/${id}`, { headers: { Cookie: admin } })).json()).toMatchObject({ roles: ["FORUM"] });
+
+        const changed = await app.request("/users", { method: "PUT", ...json({ id, roles: ["CVZ"] }, scoped) });
+        expect(changed.status).toBe(200);
+        expect(await changed.json()).toMatchObject({ id, roles: ["CVZ"] });
+        expect(await (await app.request(`/users/${id}`, { headers: { Cookie: admin } })).json()).toMatchObject({ roles: ["CVZ"] });
+        const profile = await app.request("/users", { method: "PATCH", ...json({ id, username: "forum_renamed" }, scoped) });
+        expect(profile.status).toBe(200);
+        expect(await profile.json()).toMatchObject({ id, roles: ["CVZ"] });
+        expect(await (await app.request(`/users/${id}`, { headers: { Cookie: admin } })).json()).toMatchObject({
+            username: "forum_renamed", roles: ["CVZ"]
+        });
     });
 
     it("applies updated roles to access tokens issued on refresh", async () => {
