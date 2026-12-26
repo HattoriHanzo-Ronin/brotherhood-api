@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, squad cats with skills and persistent skins, shared calendar events for characters and cats, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, squad cats with skills and persistent skins, shared calendar events for characters and cats, a community forum with categories, threads and replies, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -25,7 +25,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Persistence Infrastructure | Reusable pg-promise client, connection settings and SQL column helpers |
 | Transactions | Normal transactions and read-only repeatable-read snapshots prepared in the composition root |
 | Authentication | HttpOnly access and refresh cookies, transactional refresh rotation and logout |
-| Users and Roles | HTTP administration and self-service endpoints with ADMIN/CVZ roles, scopes and transactional role writes |
+| Users and Roles | HTTP administration and self-service endpoints with ADMIN/CVZ/FORUM roles, scopes and transactional role writes |
 | Account Linking | Optional primary-account UUIDs and reverse secondary-account identifiers |
 | Transactional Notifications | PostgreSQL LISTEN/NOTIFY distributes committed user and shared gift versions to API replicas |
 | WebSocket Sessions | Owned sessions, authorized subscriptions, connection limits and heartbeat |
@@ -37,6 +37,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Town Characters | CVZ listing, transactional character/gift relations and public WebP reads |
 | Character Interactions | Per-user gift/talk dates, self-service updates and schema validation against the current UTC day |
 | Squad Cats | CVZ listing, transactional skills and named skins with independent WebP images |
+| Forum | Ordered groups and categories, transactional threads and posts, title search and moderation requiring both ADMIN and FORUM |
 | CVZ Events | Shared date-only events managed with ADMIN and CVZ, with nullable associations and nested metadata on characters and cats |
 | Shared Gifts | Catalog CRUD with ADMIN and CVZ, independent friendship points per character and transactional version notifications |
 | Image Storage | Shared file-storage contract, atomic replacement and WebP container validation |
@@ -115,6 +116,7 @@ The start script loads `.env` when present. Except for `NODE_ENV` and the option
 | `DB` | Existing database name |
 | `PASSDB_FILE` | Path to the file containing the database password |
 | `IMG_DIR` | Required root directory for entity image storage |
+| `IMAGE_CONVERTER_URL` | Internal HTTP or HTTPS origin for JPEG and PNG conversion. Defaults to `http://127.0.0.1:8001` |
 | `LOG_LEVEL` | Minimum level to write: `debug`, `info`, `warn` or `error` |
 | `LOG_DIRECTORY` | Directory used to store log files |
 | `LOG_RETENTION_WEEKS` | Number of completed UTC calendar weeks to retain, at least 1 |
@@ -134,13 +136,16 @@ TypeScript compiles to `dist/`. Rebuild after changing source files before start
 
 ### Testing
 
+Install the converter dependencies before running the forum image integration tests.
+
 ```bash
+pnpm --dir image-converter install --frozen-lockfile
 pnpm test
 pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, versioned gift listings and notifications, squad-cat skill replacement, skin persistence, role combinations and image cleanup. These tests run without a live PostgreSQL server; they do not establish database connectivity.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, versioned gift listings and notifications, squad-cat skill replacement, skin persistence, role combinations, image cleanup, forum moderation, title search and attachment conversion. The tests run without a live PostgreSQL server.
 
 ## PostgreSQL Infrastructure
 
@@ -201,7 +206,7 @@ The user and role modules provide models, services, mappers and facades composed
 
 All routes require an access cookie. Mutations also apply the configured origin check, and JSON bodies are limited to 16 KiB. UUIDs and bodies are validated with the existing schemas. `PUT` and `PATCH` share the same update handlers and partial-update contract. Unknown routes return `404` before authentication is applied; invalid UUIDs on matching routes are validated after access checks.
 
-Usernames preserve their case and accept 3–30 letters, digits, hyphens or underscores. Passwords require 8–128 characters and must satisfy the shared password format. Validation normalizes role and scope values to `ADMIN` or `CVZ`.
+Usernames preserve their case and accept 3–30 letters, digits, hyphens or underscores. Passwords require 8–128 characters and must satisfy the shared password format. Validation normalizes role and scope values to `ADMIN`, `CVZ` or `FORUM`.
 
 | Access rule | Behavior |
 | --- | --- |
@@ -212,7 +217,7 @@ Usernames preserve their case and accept 3–30 letters, digits, hyphens or unde
 
 An administrator with `ADMIN` scope must supply roles when creating an account. Scopes belong to accounts with the `ADMIN` role. User creation and role writes share a transaction; replacing roles deletes and reinserts assignments through the supplied transaction. Listing reads the version, users and roles in one read-only snapshot, then filters results according to the caller's scope.
 
-The external database must provide `users`, `user_roles` and the `user_role_enum` PostgreSQL type with `ADMIN` and `CVZ` values, along with the `users` row in `data_versions`. Database-side password storage and updates remain the responsibility of the existing schema; password checks use PostgreSQL `crypt`. Username uniqueness violations map to `409 USER_USERNAME_ALREADY_EXISTS`. No database schema is created by the API.
+The external database must provide `users`, `user_roles` and the `user_role_enum` PostgreSQL type with `ADMIN`, `CVZ` and `FORUM` values, along with the `users` row in `data_versions`. Database-side password storage and updates remain the responsibility of the existing schema; password checks use PostgreSQL `crypt`. Username uniqueness violations map to `409 USER_USERNAME_ALREADY_EXISTS`. No database schema is created by the API.
 
 ## WebSocket Sessions
 
@@ -460,6 +465,70 @@ The external table must be named squad_cat_skins and provide:
 
 The unique constraint `(cat_id, name)` is named squad_cat_skins_cat_id_name_key and the foreign key is squad_cat_skins_cat_id_fkey. They map to `409 SQUAD_CAT_SKIN_NAME_ALREADY_EXISTS` and `404 SQUAD_CAT_NOT_FOUND`. Unknown skins return `404 SQUAD_CAT_SKIN_NOT_FOUND`; a persisted skin without an image returns `404 SQUAD_CAT_SKIN_IMAGE_NOT_FOUND`. The API does not create or rename database tables, enum types, constraints or existing image volumes; deploy the corresponding squad names and schema separately. These cat and skin endpoints do not publish WebSocket notices or require data_versions rows.
 
+## Forum
+
+The forum has independent controllers, facades, services, PostgreSQL models, schemas and owning types for forum-groups, forum-categories, forum-threads and forum-posts. All reads and participation require the access cookie and the **FORUM role**. Structure management and moderation require **ADMIN and FORUM simultaneously**. ADMIN alone and an administrative FORUM scope without the FORUM role do not grant forum access. Mutations validate the configured origin; JSON bodies are limited to 16 KiB.
+
+| Method and route | Contract |
+| --- | --- |
+| GET /forum-groups | Group array ordered by position, name and id |
+| GET /forum-groups/:id | One group |
+| POST /forum-groups | Both roles; receives `{ name, position }`; returns 201 |
+| PUT/PATCH /forum-groups/:id | Both roles; partial name/position update |
+| DELETE /forum-groups/:id | Both roles; deletes the group and its cascading content; returns `{ id }` |
+| GET /forum-categories | Category array ordered by position, name and id; optional group_id UUID filter |
+| GET /forum-categories/:id | One category |
+| POST /forum-categories | Both roles; receives `{ group_id, name, position, description?, admin_only_threads? }`; returns 201 |
+| PUT/PATCH /forum-categories/:id | Both roles; partial update of those category fields |
+| DELETE /forum-categories/:id | Both roles; deletes the category, its threads and posts; returns `{ id }` |
+| GET /forum-threads | Paginated thread details with optional category_id, search and sort |
+| GET /forum-threads/:id | Thread details with author, publication dates and post count |
+| POST /forum-threads | Receives `{ category_id, title, content }`; creates an open thread and its initial post; returns 201 with thread details |
+| PUT/PATCH /forum-threads/:id | Owner or administrator; edits title; only administrators may change category_id or is_locked |
+| DELETE /forum-threads/:id | Owner or administrator; deletes the thread and all its posts; returns `{ id }` |
+| GET /forum-posts | Requires thread_id UUID; paginated posts with the initial post first, followed by replies in creation order |
+| GET /forum-posts/:id | One post with author details |
+| POST /forum-posts | Receives `{ thread_id, content }`; creates a reply by the authenticated user; returns 201 |
+| PUT/PATCH /forum-posts/:id | Post owner or administrator; edits `{ content }` |
+| DELETE /forum-posts/:id | Post owner or administrator; deletes a reply and returns `{ id }` |
+
+PUT and PATCH share their handlers and partial-update behavior. Unknown routes return 404 before authentication. Group/category names are trimmed, nonempty and limited to 100 characters; thread titles have a 200-character limit. Content is trimmed, must be nonempty and is returned as stored text. Schemas reject additional body fields, empty updates, invalid UUIDs and null bytes. The client cannot choose post ownership, initial-post flags or timestamps.
+
+Group names are globally unique; category names are unique within each group. Category creation defaults description to null and admin_only_threads to false. Omitted update fields are preserved and explicit null clears the description. Positions are signed integers. A category belongs directly to a group and contains threads without intermediate subforums.
+
+Categories with admin_only_threads allow thread creation only by users with ADMIN and FORUM; FORUM members can still read and reply to their open threads. New threads are created together with their initial post in one transaction. Their title and the initial message are stored independently. A failed initial insertion rolls back the new thread. The initial post can be edited by its author or an administrator, but cannot be deleted independently; delete the thread to remove it. Only the server creates initial posts, and the existing partial unique index prevents duplicates.
+
+Closing a thread prevents all new replies, including those from administrators, while preserving reads and edits of existing contributions under the same ownership rules. Only administrators with FORUM can close, reopen or move threads. Publication and moderation lock the thread row inside their transaction; thread creation locks its category before checking publication permissions. Existing post ownership is checked again after acquiring the thread lock. Deleting a user preserves their content with user_id and author set to null; only administrators can then manage it.
+
+Thread and post pagination accepts page (default 1) and limit (default 20, maximum 100). Responses have `{ data, total, page, limit }`, with rows and totals read from the same repeatable-read snapshot. Thread ordering defaults to sort=latest_activity, descending by the latest remaining post's creation date; sort=created_at uses the initial post's creation date. Thread id breaks ties. Editing a post preserves its created_at and sets updated_at; it does not count as a new publication. Deleting a reply naturally recalculates the latest activity from remaining posts.
+
+Use `GET /forum-threads?search=guia` for a literal title substring match that ignores case and accents. The query accepts up to 200 characters after trimming. An empty value has the same effect as omitting search. The category and search filters apply to the page and its total. Title normalization uses PostgreSQL's built-in Unicode functions with UTF-8 server encoding.
+
+Thread details include id, category_id, title, is_locked, author, created_at, last_activity_at and post_count. Author is `{ id, username }` or null. Post responses include id, thread_id, user_id, content, is_initial, created_at, updated_at and author. Publication dates are derived from forum_posts because forum_threads does not contain timestamp columns. Existing malformed external threads without an initial post can have null author and dates; the API does not create such threads.
+
+Missing resources use FORUM_GROUP_NOT_FOUND, FORUM_CATEGORY_NOT_FOUND, FORUM_THREAD_NOT_FOUND or FORUM_POST_NOT_FOUND (404). Duplicate names use FORUM_GROUP_NAME_ALREADY_EXISTS or FORUM_CATEGORY_NAME_ALREADY_EXISTS (409). Restricted category creation returns FORUM_CATEGORY_ADMIN_ONLY (403), and ownership/moderation denials use ACL_PERMISSION_DENIED (403). Closed-thread replies return FORUM_THREAD_LOCKED (409); independent initial-post deletion returns FORUM_INITIAL_POST_REQUIRED (409). The partial unique index maps to FORUM_INITIAL_POST_ALREADY_EXISTS (409). Validation uses the standard VALIDATION_FAILED field details.
+
+The module uses the existing forum_groups, forum_categories, forum_threads and forum_posts tables, their cascading hierarchy foreign keys, the nullable author foreign key with ON DELETE SET NULL, and forum_posts_thread_id_initial_idx. User role persistence requires FORUM in the existing user_role_enum. The API does not create database objects, portal endpoints, forum sockets or forum data_versions rows.
+
+## Forum Images
+
+Forum members can attach JPEG, PNG and WebP images to any existing post, including an initial post. Each attachment belongs to the authenticated uploader. Forum members can list and read attachments. The uploader can delete their own attachment, and administrators with FORUM can moderate attachments from other users. Attachment writes use the usual origin check.
+
+| Method and route | Contract |
+| --- | --- |
+| `POST /forum-posts/:id/images` | Raw `image/jpeg`, `image/png` or `image/webp` bytes, one image per request, up to 5 MiB. Returns `201` with `{ userId, imageId }`. |
+| `GET /forum-posts/:id/images` | Returns an array of `{ userId, imageId }` pairs. |
+| `GET /forum-posts/:id/images/:userId/:imageId` | Returns the stored bytes as `image/webp` with `Cache-Control: no-store`. |
+| `DELETE /forum-posts/:id/images/:userId/:imageId` | Uploader or moderator. Returns `204`. |
+
+The API validates the declared format and sends JPEG and PNG over HTTP to the standalone `image-converter` service. Valid WebP uploads are stored byte for byte, preserving their original dimensions. The converter uses the FFmpeg WebP encoder from the reference thumbnail service and produces a single frame at quality 90. The image is resized to fit 1600 × 1600 pixels when needed, preserving aspect ratio. Decoding is limited to 25 megapixels, 15 seconds and 5 MiB of converted output per request. Each image is saved atomically at `IMG_DIR/forum-images/<post_id>/<user_id>/<image_uuid>` without an extension.
+
+Run `image-converter` as a separate process on the API's private network. Install its dependencies with `pnpm --dir image-converter install --frozen-lockfile`, build with `pnpm --dir image-converter build` and start it with `pnpm --dir image-converter start`. Its `PORT` defaults to 8001. Set `IMAGE_CONVERTER_URL` in the API to the converter's internal HTTP origin. It defaults to `http://127.0.0.1:8001` for local development. The internal `POST /images/webp` endpoint accepts raw JPEG or PNG and returns WebP bytes. Keep that endpoint on the private network. FFmpeg is installed with the converter package.
+
+The upload returns `415 FORUM_IMAGE_TYPE_UNSUPPORTED` for unsupported media types, `400 VALIDATION_FAILED` for mismatched signatures, `422 FORUM_IMAGE_INVALID` when conversion fails and `413 PAYLOAD_TOO_LARGE` for excess input or output size. A missing attachment returns `404 FORUM_IMAGE_NOT_FOUND`. Trying to delete another uploader's attachment without moderation permissions returns `403 ACL_PERMISSION_DENIED`.
+
+Attachment paths depend on the post ID, so moves between categories or groups preserve the path. Deleting a thread, category or group collects its post IDs before the database cascade and removes their directories after the transaction commits. Direct post deletion cleans its own directory. Deleting a user preserves their posts and attachments. Cleanup failures are logged.
+
 ## Project Structure
 
 ```text
@@ -481,6 +550,10 @@ src/
                 gifts/
                 town-characters/
                 user-character-interactions/
+                forum-groups/
+                forum-categories/
+                forum-threads/
+                forum-posts/
                 cvz-events/
                 data-versions/
                 refresh-tokens/
@@ -503,6 +576,11 @@ src/
         town-characters/
         user-character-interactions/
         config/
+        forum-groups/
+        forum-categories/
+        forum-threads/
+        forum-posts/
+        forum-images/
         cvz-events/
         data-versions/
         express/
@@ -581,6 +659,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Daily character interactions
 - [x] Squad cats, skills and persistent skins
 - [x] Shared calendar events and resource associations
+- [x] Forum groups, categories, threads, posts and moderation
 
 ## License
 
