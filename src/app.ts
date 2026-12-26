@@ -1,3 +1,7 @@
+import createForumGroupsRouter from "./routes/forum-groups-router.js";
+import createForumCategoriesRouter from "./routes/forum-categories-router.js";
+import createForumThreadsRouter from "./routes/forum-threads-router.js";
+import createForumPostsRouter from "./routes/forum-posts-router.js";
 import createSquadCatSkinsRouter from "./routes/squad-cat-skins-router.js";
 import createCvzEventsRouter from "./routes/cvz-events-router.js";
 import createGiftsRouter from "./routes/gifts-router.js";
@@ -12,7 +16,12 @@ import createTownCharactersRouter from "./routes/town-characters-router.js";
 import createUsersRouter from "./routes/users-router.js";
 import type { AppDependencies } from "./types/app/app.js";
 
-export default function createApp({ cvzEventsController, giftsController, squadCatSkinsController, squadCatsController, authController, logsController, socketSessionsController, usersController, townCharactersController, accessTokenProvider, appOrigin }: AppDependencies): Express {
+export default function createApp({
+    forumGroupsController, forumCategoriesController, forumThreadsController, forumPostsController,
+    cvzEventsController, giftsController, squadCatSkinsController, squadCatsController,
+    authController, logsController, socketSessionsController, usersController, townCharactersController,
+    accessTokenProvider, appOrigin
+}: AppDependencies): Express {
     const app = express();
     const { errorHandler, routeNotFound } = Middlewares;
     const requireAuth = Middlewares.requireAuth({ accessTokenProvider });
@@ -24,6 +33,10 @@ export default function createApp({ cvzEventsController, giftsController, squadC
     app.use("/squad-cat-skins", createSquadCatSkinsRouter({ squadCatSkinsController, requireAuth, requireSameOrigin }));
     app.use("/squad-cats", createSquadCatsRouter({ squadCatsController, requireAuth, requireSameOrigin }));
     app.use("/cvz-events", createCvzEventsRouter({ cvzEventsController, requireAuth, requireSameOrigin }));
+    app.use("/forum-groups", createForumGroupsRouter({ forumGroupsController, requireAuth, requireSameOrigin }));
+    app.use("/forum-categories", createForumCategoriesRouter({ forumCategoriesController, requireAuth, requireSameOrigin }));
+    app.use("/forum-threads", createForumThreadsRouter({ forumThreadsController, requireAuth, requireSameOrigin }));
+    app.use("/forum-posts", createForumPostsRouter({ forumPostsController, requireAuth, requireSameOrigin }));
     app.use("/gifts", createGiftsRouter({ giftsController, requireAuth, requireSameOrigin }));
     app.use("/logs", createLogsRouter({ logsController, requireAuth }));
     app.use("/socket-sessions", createSocketSessionsRouter({ socketSessionsController, requireAuth, requireSameOrigin }));

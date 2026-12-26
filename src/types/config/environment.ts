@@ -14,6 +14,7 @@ export type Environment = Readonly<{
     socketSessionLimits: SocketSessionLimits;
     socketPingTimeout: number;
     imageDirectory: string;
+    imageConverterOrigin: string;
     logLevel: LogLevel;
     logDirectory: string;
     logRetentionWeeks: number;

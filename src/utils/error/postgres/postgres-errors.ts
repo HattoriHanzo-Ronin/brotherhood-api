@@ -2,7 +2,14 @@ import { DatabaseError } from "pg-protocol";
 import API_ERROR from "../../../config/errors.js";
 import ApiError from "../api-error.js";
 
-const { cvzEventNotFound, userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict, refreshTokenUserNotFound, invalidToken, townCharacterNameAlreadyExists, giftNameAlreadyExists, townCharacterNotFound, authenticationRequired, squadCatNotFound, squadCatNameAlreadyExists, squadCatSkillNameAlreadyExists, squadCatSkinNameAlreadyExists } = API_ERROR;
+const {
+    userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict,
+    refreshTokenUserNotFound, invalidToken, authenticationRequired,
+    cvzEventNotFound, townCharacterNameAlreadyExists, townCharacterNotFound, giftNameAlreadyExists,
+    squadCatNotFound, squadCatNameAlreadyExists, squadCatSkillNameAlreadyExists, squadCatSkinNameAlreadyExists,
+    forumGroupNameAlreadyExists, forumGroupNotFound, forumCategoryNameAlreadyExists, forumCategoryNotFound,
+    forumThreadNotFound, forumInitialPostAlreadyExists
+} = API_ERROR;
 
 /**
  * Translates PostgreSQL constraint errors
@@ -225,6 +232,94 @@ export default class PostgresErrors {
                 status: 401,
                 apiError: authenticationRequired,
                 cause: error
+            }
+        ]);
+    }
+
+    /**
+     * Translates forum group constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static forumGroups(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        const { code, constraint } = error;
+        ApiError.handle([
+            {
+                condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "forum_groups_name_key",
+                message: "El nombre del grupo ya está en uso", status: 409, apiError: forumGroupNameAlreadyExists, cause: error
+            }
+        ]);
+    }
+
+    /**
+     * Translates forum category constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static forumCategories(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        const { code, constraint } = error;
+        ApiError.handle([
+            {
+                condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "forum_categories_group_id_name_key",
+                message: "El nombre de la categoría ya está en uso en este grupo", status: 409, apiError: forumCategoryNameAlreadyExists, cause: error
+            },
+            {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "forum_categories_group_id_fkey",
+                message: "El grupo no existe", status: 404, apiError: forumGroupNotFound, cause: error
+            }
+        ]);
+    }
+
+    /**
+     * Translates forum thread constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static forumThreads(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        const { code, constraint } = error;
+        ApiError.handle([
+            {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "forum_threads_category_id_fkey",
+                message: "La categoría no existe", status: 404, apiError: forumCategoryNotFound, cause: error
+            }
+        ]);
+    }
+
+    /**
+     * Translates forum post constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static forumPosts(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        const { code, constraint } = error;
+        ApiError.handle([
+            {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "forum_posts_thread_id_fkey",
+                message: "El hilo no existe", status: 404, apiError: forumThreadNotFound, cause: error
+            },
+            {
+                condition: code === PostgresErrors.FOREIGN_KEY_VIOLATION && constraint === "forum_posts_user_id_fkey",
+                message: "No hay sesión", status: 401, apiError: authenticationRequired, cause: error
+            },
+            {
+                condition: code === PostgresErrors.UNIQUE_VIOLATION && constraint === "forum_posts_thread_id_initial_idx",
+                message: "El hilo ya tiene un post inicial", status: 409, apiError: forumInitialPostAlreadyExists, cause: error
             }
         ]);
     }

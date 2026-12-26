@@ -1,0 +1,20 @@
+import type { UserIdentity } from "../users/users-mapper.js";
+import type { UserId } from "../users/users-model.js";
+import type { ForumThread } from "../forum-threads/forum-threads-model.js";
+
+export type ForumPost = { id: string; thread_id: ForumThread["id"]; user_id: UserId["id"] | null; content: string; is_initial: boolean; created_at: Date; updated_at: Date | null };
+export type ForumPostDetails = ForumPost & { author: UserIdentity | null };
+export type ForumPostId = Pick<ForumPost, "id">;
+export type ForumPostData = Pick<ForumPost, "thread_id" | "user_id" | "content" | "is_initial">;
+export type UpdateForumPostData = Pick<ForumPost, "content">;
+export type ForumPostsQuery = { thread_id: ForumThread["id"]; page: number; limit: number };
+export type ForumPostsPage = Pick<ForumPostsQuery, "page" | "limit"> & { total: number; data: ForumPostDetails[] };
+export type ForumPostTransaction<Transaction> = { clientTx: Transaction };
+export type GetAllForumPostsParams<Transaction> = ForumPostTransaction<Transaction> & ForumPostsQuery;
+export type GetForumPostParams<Transaction> = ForumPostId & ForumPostTransaction<Transaction> & { lock?: boolean };
+export type CreateForumPostParams<Transaction> = ForumPostTransaction<Transaction> & { post: ForumPostData };
+export type UpdateForumPostParams<Transaction> = ForumPostId & ForumPostTransaction<Transaction> & { data: UpdateForumPostData };
+export type DeleteForumPostParams<Transaction> = ForumPostId & ForumPostTransaction<Transaction>;
+export type GetInitialForumPostParams<Transaction> = ForumPostTransaction<Transaction> & Pick<ForumPost, "thread_id">;
+export type CountForumPostsParams<Transaction> = ForumPostTransaction<Transaction> & Pick<ForumPostsQuery, "thread_id">;
+export type GetForumPostIdsByThreadsParams<Transaction> = ForumPostTransaction<Transaction> & { threadIds: ForumThread["id"][] };
