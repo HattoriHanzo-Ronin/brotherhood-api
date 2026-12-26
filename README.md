@@ -10,7 +10,7 @@
 
 > **The backend foundation for the Brotherhood platform, built around shared services, game integrations and a layered Node.js architecture.**
 
-Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, squad cats with skills and persistent skins, shared calendar events for characters and cats, a community forum with categories, threads and replies, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
+Brotherhood API is being assembled incrementally. The current foundation provides the Express application, PostgreSQL connection and transaction infrastructure, explicit runtime configuration, shared validation, centralized HTTP error handling, resource version tracking, the user and role domain, cookie-based authentication, user administration endpoints, account linking, per-user CVZ clan progression, authenticated WebSocket sessions, transactional PostgreSQL notifications, private log browsing, shared WebP image storage, town characters with personal interaction dates, squad cats with skills and persistent skins, shared calendar events for characters and cats, a community forum with categories, threads and replies, a versioned shared gift catalog with character-specific friendship points, and persistent JSON logging. Further real-time integrations and the Cats VS Zombies integration are introduced through the modules listed in the roadmap.
 
 ## Why this project?
 
@@ -27,6 +27,7 @@ Brotherhood API brings common platform services and game-specific modules into o
 | Authentication | HttpOnly access and refresh cookies, transactional refresh rotation and logout |
 | Users and Roles | HTTP administration and self-service endpoints with ADMIN/CVZ/FORUM roles, scopes and transactional role writes |
 | Account Linking | Optional primary-account UUIDs and reverse secondary-account identifiers |
+| CVZ Clan Members | ADMIN and CVZ writes, optional progression on users and transactional users-version notifications |
 | Transactional Notifications | PostgreSQL LISTEN/NOTIFY distributes committed user and shared gift versions to API replicas |
 | WebSocket Sessions | Owned sessions, authorized subscriptions, connection limits and heartbeat |
 | Resource Versions | Transaction-bound version reads and change detection for users and shared gifts |
@@ -145,7 +146,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, versioned gift listings and notifications, squad-cat skill replacement, skin persistence, role combinations, image cleanup, forum moderation, title search and attachment conversion. The tests run without a live PostgreSQL server.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, versioned gift listings and notifications, squad-cat skill replacement, skin persistence, role combinations, image cleanup, forum moderation, title search, attachment conversion, scoped role assignment, clan membership writes, large-counter precision and optional clan-data mapping. The tests run without a live PostgreSQL server.
 
 ## PostgreSQL Infrastructure
 
@@ -211,13 +212,34 @@ Usernames preserve their case and accept 3–30 letters, digits, hyphens or unde
 | Access rule | Behavior |
 | --- | --- |
 | `ADMIN` scope | Allows management of all users and assignment of roles and scopes |
-| `CVZ` scope | Restricts management to users whose roles fall within that scope; new accounts inherit that role |
-| ACL visibility | Roles and scopes are returned to administrators with `ADMIN` scope; limited administrators receive user data without ACL fields |
+| `CVZ` or `FORUM` scope | Allows management of users whose roles all fall within the scope and assignment of roles from that scope |
+| ACL visibility | Roles and scopes are returned to administrators with `ADMIN` scope; limited administrators receive only assigned roles within their own scope |
 | Self-service | Updates to other accounts, roles, scopes and active status require administrative permissions; password changes verify the current password |
 
 An administrator with `ADMIN` scope must supply roles when creating an account. Scopes belong to accounts with the `ADMIN` role. User creation and role writes share a transaction; replacing roles deletes and reinserts assignments through the supplied transaction. Listing reads the version, users and roles in one read-only snapshot, then filters results according to the caller's scope.
 
+A limited administrator can send an explicit, nonempty `roles` list when creating a user or editing another account they can manage. Each requested role must belong to their session scope. An explicit list replaces the account's assigned roles. Omitting `roles` on creation assigns the full scope, and omitting it on update preserves the existing roles. Changes to `scope` require an administrator with ADMIN scope. Limited administrators cannot change their own roles or manage accounts with roles outside their scope. Role updates read and lock the target user in the same transaction as the role replacement. Login and refresh reconstruct scopes from the configured role catalog, including FORUM.
+
 The external database must provide `users`, `user_roles` and the `user_role_enum` PostgreSQL type with `ADMIN`, `CVZ` and `FORUM` values, along with the `users` row in `data_versions`. Database-side password storage and updates remain the responsibility of the existing schema; password checks use PostgreSQL `crypt`. Username uniqueness violations map to `409 USER_USERNAME_ALREADY_EXISTS`. No database schema is created by the API.
+
+## CVZ Clan Members
+
+Clan progression is stored independently in `cvz_clan_members` and exposed as the optional `cvz_clan_data` object on user reads. The users model includes the object in the same SQL query. The users mapper omits it when the membership is absent and preserves nullable fields inside an existing object.
+
+Creating and editing memberships require both `ADMIN` and `CVZ`, an access cookie and the configured origin check.
+
+| Method and route | Contract |
+| --- | --- |
+| `POST /cvz-clan-members` | Receives `user_id` and optional progression fields. Returns `201` with the persisted membership. |
+| `PUT/PATCH /cvz-clan-members/:id` | The path identifies the user. Partially updates an existing membership and returns the persisted record. |
+
+Writable fields are `experience_contributed`, `is_officer`, `max_wave` and `max_power`. Creation defaults counters to zero and `is_officer` to false. Updates preserve omitted fields and require at least one writable field. Counters must be nonnegative integers. `max_wave` uses the PostgreSQL INTEGER range. BIGINT counters accept safe JSON integers or decimal strings up to `9223372036854775807` and are returned as decimal strings to preserve precision.
+
+The database manages `last_updated` and `last_officer_date`. Both are returned as UTC calendar dates, with `last_officer_date` nullable. Every update sets `last_updated` to the current UTC day. Changing `is_officer` from true to false sets `last_officer_date` to that day; other updates preserve it. Requests cannot set either date. The user object contains `{ last_updated, experience_contributed, is_officer, last_officer_date, max_wave, max_power }` under `cvz_clan_data`; mutation responses also include `user_id`.
+
+Duplicate membership returns `409 CVZ_CLAN_MEMBER_ALREADY_EXISTS`. A missing user on creation returns `404 USER_NOT_FOUND`. Updating a missing membership returns `404 CVZ_CLAN_MEMBER_NOT_FOUND`.
+
+The database must provide the `cvz_clan_members` table and its date and version triggers. The triggers must target `cvz_clan_members` and increment the existing `users` resource version. Writes publish changed versions in the same transaction through the existing PostgreSQL notification publisher, allowing users subscribers to refresh the listing.
 
 ## WebSocket Sessions
 
@@ -555,6 +577,7 @@ src/
                 forum-threads/
                 forum-posts/
                 cvz-events/
+                cvz-clan-members/
                 data-versions/
                 refresh-tokens/
                 user-roles/
@@ -582,6 +605,7 @@ src/
         forum-posts/
         forum-images/
         cvz-events/
+        cvz-clan-members/
         data-versions/
         express/
         logger/
@@ -659,6 +683,7 @@ Actively developed. The following checklist reflects the modules currently prese
 - [x] Daily character interactions
 - [x] Squad cats, skills and persistent skins
 - [x] Shared calendar events and resource associations
+- [x] CVZ clan progression integrated with users
 - [x] Forum groups, categories, threads, posts and moderation
 
 ## License
