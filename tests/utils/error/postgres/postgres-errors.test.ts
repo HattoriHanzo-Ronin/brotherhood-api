@@ -30,3 +30,26 @@ describe("PostgreSQL event association errors", () => {
         }
     });
 });
+
+describe("PostgreSQL forum errors", () => {
+    it.each([
+        { translate: PostgresErrors.forumGroups, code: "23505", constraint: "forum_groups_name_key", status: 409, apiError: "FORUM_GROUP_NAME_ALREADY_EXISTS" },
+        { translate: PostgresErrors.forumCategories, code: "23505", constraint: "forum_categories_group_id_name_key", status: 409, apiError: "FORUM_CATEGORY_NAME_ALREADY_EXISTS" },
+        { translate: PostgresErrors.forumCategories, code: "23503", constraint: "forum_categories_group_id_fkey", status: 404, apiError: "FORUM_GROUP_NOT_FOUND" },
+        { translate: PostgresErrors.forumThreads, code: "23503", constraint: "forum_threads_category_id_fkey", status: 404, apiError: "FORUM_CATEGORY_NOT_FOUND" },
+        { translate: PostgresErrors.forumPosts, code: "23503", constraint: "forum_posts_thread_id_fkey", status: 404, apiError: "FORUM_THREAD_NOT_FOUND" },
+        { translate: PostgresErrors.forumPosts, code: "23503", constraint: "forum_posts_user_id_fkey", status: 401, apiError: "AUTHENTICATION_REQUIRED" },
+        { translate: PostgresErrors.forumPosts, code: "23505", constraint: "forum_posts_thread_id_initial_idx", status: 409, apiError: "FORUM_INITIAL_POST_ALREADY_EXISTS" }
+    ])("translates $constraint and retains the original diagnostic cause", ({ translate, code, constraint, status, apiError }) => {
+        const cause = Object.assign(new DatabaseError("Forum constraint", 0, "error"), { code, constraint });
+        expect(() => translate(cause)).toThrow(expect.objectContaining({ status, code: apiError, cause }));
+    });
+
+    it("leaves unrelated database failures available to the central error handler", () => {
+        const unrelated = Object.assign(new DatabaseError("Unexpected database failure", 0, "error"), { code: "42703", constraint: "unrelated" });
+        for (const translate of [PostgresErrors.forumGroups, PostgresErrors.forumCategories, PostgresErrors.forumThreads, PostgresErrors.forumPosts]) {
+            expect(() => translate(unrelated)).not.toThrow();
+            expect(() => translate(new Error("Unexpected failure"))).not.toThrow();
+        }
+    });
+});
