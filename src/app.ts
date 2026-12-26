@@ -1,3 +1,4 @@
+import createCvzClanMembersRouter from "./routes/cvz-clan-members-router.js";
 import createForumGroupsRouter from "./routes/forum-groups-router.js";
 import createForumCategoriesRouter from "./routes/forum-categories-router.js";
 import createForumThreadsRouter from "./routes/forum-threads-router.js";
@@ -17,6 +18,7 @@ import createUsersRouter from "./routes/users-router.js";
 import type { AppDependencies } from "./types/app/app.js";
 
 export default function createApp({
+    cvzClanMembersController,
     forumGroupsController, forumCategoriesController, forumThreadsController, forumPostsController,
     cvzEventsController, giftsController, squadCatSkinsController, squadCatsController,
     authController, logsController, socketSessionsController, usersController, townCharactersController,
@@ -29,6 +31,7 @@ export default function createApp({
 
     app.disable("x-powered-by");
 
+    app.use("/cvz-clan-members", createCvzClanMembersRouter({ cvzClanMembersController, requireAuth, requireSameOrigin }));
     app.use("/auth", createAuthRouter({ authController, requireAuth, requireSameOrigin }));
     app.use("/squad-cat-skins", createSquadCatSkinsRouter({ squadCatSkinsController, requireAuth, requireSameOrigin }));
     app.use("/squad-cats", createSquadCatsRouter({ squadCatsController, requireAuth, requireSameOrigin }));

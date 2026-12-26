@@ -3,6 +3,7 @@ import API_ERROR from "../../../config/errors.js";
 import ApiError from "../api-error.js";
 
 const {
+    cvzClanMemberAlreadyExists, userNotFound,
     userUsernameAlreadyExists, userMainAccountNotFound, userAccountLinkConflict,
     refreshTokenUserNotFound, invalidToken, authenticationRequired,
     cvzEventNotFound, townCharacterNameAlreadyExists, townCharacterNotFound, giftNameAlreadyExists,
@@ -20,6 +21,22 @@ export default class PostgresErrors {
     private static readonly UNIQUE_VIOLATION = "23505";
     private static readonly FOREIGN_KEY_VIOLATION = "23503";
     private static readonly CHECK_VIOLATION = "23514";
+
+    /**
+     * Translates clan member constraint errors
+     *
+     * @param error Error reported by PostgreSQL
+     */
+    static cvzClanMembers(error: unknown): void {
+        if (!(error instanceof DatabaseError)) {
+            return;
+        }
+
+        ApiError.handle([
+            { condition: error.code === PostgresErrors.UNIQUE_VIOLATION, message: "El usuario ya pertenece al clan", status: 409, apiError: cvzClanMemberAlreadyExists, cause: error },
+            { condition: error.code === PostgresErrors.FOREIGN_KEY_VIOLATION && error.constraint === "clan_members_user_id_fkey", message: "El usuario no existe", status: 404, apiError: userNotFound, cause: error }
+        ]);
+    }
 
     /**
      * Translates user constraint errors

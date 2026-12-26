@@ -1,3 +1,4 @@
+import type CvzClanMembersController from "../../controllers/cvz-clan-members-controller.js";
 import type ForumGroupsController from "../../controllers/forum-groups-controller.js";
 import type ForumCategoriesController from "../../controllers/forum-categories-controller.js";
 import type ForumThreadsController from "../../controllers/forum-threads-controller.js";
@@ -15,6 +16,7 @@ import type TokenProvider from "../../utils/token-providers/token-provider.js";
 import type { AuthAccessTokenPayload, VerifiedAccessToken } from "../auth/auth-facade.js";
 
 export type AppDependencies = {
+    cvzClanMembersController: CvzClanMembersController;
     forumGroupsController: ForumGroupsController;
     forumCategoriesController: ForumCategoriesController;
     forumThreadsController: ForumThreadsController;
