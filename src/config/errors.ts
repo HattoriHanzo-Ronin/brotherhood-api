@@ -1,4 +1,5 @@
 const API_ERROR = Object.freeze({
+    characterImageInvalid: "CHARACTER_IMAGE_INVALID",
     cvzClanMemberNotFound: "CVZ_CLAN_MEMBER_NOT_FOUND",
     cvzClanMemberAlreadyExists: "CVZ_CLAN_MEMBER_ALREADY_EXISTS",
     forumImageNotFound: "FORUM_IMAGE_NOT_FOUND",

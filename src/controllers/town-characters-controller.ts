@@ -1,5 +1,4 @@
 import type { AddTownCharacterGiftHandler, UpdateTownCharacterGiftHandler, UpdateTownCharacterInteractionHandler, CreateTownCharacterHandler, DeleteTownCharacterHandler, GetAllTownCharactersHandler, GetTownCharacterImageHandler, SaveTownCharacterImageHandler, TownCharactersControllerDependencies, UpdateTownCharacterHandler } from "../types/town-characters/town-characters-controller.js";
-import { CHARACTER_IMAGE_TYPE } from "../config/character-images.js";
 import API_ERROR from "../config/errors.js";
 import CharacterImagesSchema from "../schemas/character-images-schema.js";
 import ApiError from "../utils/error/api-error.js";
@@ -58,8 +57,8 @@ export default class TownCharactersController {
     saveImage: SaveTownCharacterImageHandler = async ({ params, body, headers }, res) => {
         const { id } = validateData(params, idSchema);
         const mediaType = headers["content-type"]?.split(";", 1)[0].trim().toLowerCase();
-        if (mediaType !== CHARACTER_IMAGE_TYPE) {
-            throw new ApiError(415, API_ERROR.unsupportedCharacterImageType, "Solo se admiten imágenes WebP");
+        if (!CharacterImagesSchema.supports(mediaType)) {
+            throw new ApiError(415, API_ERROR.unsupportedCharacterImageType, "Solo se admiten imágenes JPEG, PNG y WebP");
         }
 
         const image = validateData({ bytes: body, contentType: mediaType }, CharacterImagesSchema.getUploadSchema());

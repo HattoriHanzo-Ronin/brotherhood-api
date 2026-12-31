@@ -1,3 +1,4 @@
+import { CHARACTER_IMAGE_TYPE } from "../../config/character-images.js";
 import CharacterImagesSchema from "../../schemas/character-images-schema.js";
 import ApiError from "../../utils/error/api-error.js";
 import type CharacterImagesService from "../character-images-service.js";
@@ -27,8 +28,9 @@ export default class DefaultCharacterImagesService implements CharacterImagesSer
         return { bytes, contentType };
     }
 
-    save(params: SaveCharacterImageParams) {
-        return this.dependencies.imageStorage.save(params);
+    async save({ id, bytes, contentType }: SaveCharacterImageParams) {
+        const image = contentType === CHARACTER_IMAGE_TYPE ? bytes : await this.dependencies.imageConversionService.convert({ bytes, contentType });
+        await this.dependencies.imageStorage.save({ id, bytes: image });
     }
 
     delete(params: CharacterImageId) {

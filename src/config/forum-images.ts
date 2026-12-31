@@ -1,6 +1,6 @@
-import { CHARACTER_IMAGE_TYPE } from "./character-images.js";
+import { IMAGE_INPUT_TYPE } from "./image-conversion.js";
 
 const FORUM_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-const FORUM_IMAGE_INPUT_TYPE = Object.freeze({ jpeg: "image/jpeg", png: "image/png", webp: CHARACTER_IMAGE_TYPE } as const);
+const FORUM_IMAGE_INPUT_TYPE = IMAGE_INPUT_TYPE;
 
 export { FORUM_IMAGE_MAX_BYTES, FORUM_IMAGE_INPUT_TYPE };

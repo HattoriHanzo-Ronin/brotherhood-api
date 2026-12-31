@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { CHARACTER_IMAGE_MAX_BYTES, CHARACTER_IMAGE_TYPE } from "../config/character-images.js";
+import { IMAGE_INPUT_TYPE } from "../config/image-conversion.js";
 import type { CharacterImageType } from "../types/character-images/character-images-service.js";
+
+const { jpeg, webp } = IMAGE_INPUT_TYPE;
 
 /**
  * Character image validation
@@ -9,22 +12,38 @@ import type { CharacterImageType } from "../types/character-images/character-ima
  */
 export default class CharacterImagesSchema {
     private static readonly WEBP_VP8_SIGNATURE = Buffer.from("9d012a", "hex");
-    private static readonly TYPE_SCHEMA = z.literal(CHARACTER_IMAGE_TYPE);
+    private static readonly PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+    private static readonly JPEG_SIGNATURE = Buffer.from("ffd8ff", "hex");
+    private static readonly TYPE_SCHEMA = z.enum(IMAGE_INPUT_TYPE);
     private static readonly IMAGE_SCHEMA = z.object({
         bytes: z.custom<Buffer>(Buffer.isBuffer, "Debe enviar los bytes de la imagen"),
         contentType: CharacterImagesSchema.TYPE_SCHEMA
-    }).refine(
-        ({ bytes, contentType }) => CharacterImagesSchema.getContentType(bytes) === contentType,
-        { path: ["bytes"], message: "La imagen debe ser un WebP válido" }
-    );
+    }).refine(({ bytes, contentType }) => {
+        if (contentType === webp) {
+            return CharacterImagesSchema.getContentType(bytes) === contentType;
+        }
+
+        const signature = contentType === jpeg ? CharacterImagesSchema.JPEG_SIGNATURE : CharacterImagesSchema.PNG_SIGNATURE;
+        return bytes.length <= CHARACTER_IMAGE_MAX_BYTES && bytes.subarray(0, signature.length).equals(signature);
+    }, { path: ["bytes"], message: "La imagen no coincide con su formato" });
 
     /**
-     * Returns the schema for uploading a WebP image
+     * Returns the schema for uploading a JPEG, PNG or WebP image
      *
      * @returns Image upload schema
      */
     static getUploadSchema(): typeof CharacterImagesSchema.IMAGE_SCHEMA {
         return CharacterImagesSchema.IMAGE_SCHEMA;
+    }
+
+    /**
+     * Checks whether an upload media type is supported
+     *
+     * @param contentType Declared media type
+     * @returns Whether the format is supported
+     */
+    static supports(contentType?: string): boolean {
+        return Object.values(IMAGE_INPUT_TYPE).some((type) => type === contentType);
     }
 
     /**

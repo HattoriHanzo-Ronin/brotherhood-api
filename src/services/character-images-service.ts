@@ -10,7 +10,7 @@ export default interface CharacterImagesService {
     get(params: CharacterImageId): Promise<CharacterImage>;
 
     /**
-     * Stores an image, replacing the previous one
+     * Stores an upload as WebP, replacing the previous image
      *
      * @param params.id Character identifier
      * @param params.bytes Image bytes
