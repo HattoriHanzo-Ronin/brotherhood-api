@@ -2,6 +2,7 @@ import CvzClanMembersController from "./controllers/cvz-clan-members-controller.
 import DefaultCvzClanMembersModel from "./models/impl/postgres/cvz-clan-members/default-cvz-clan-members-model.js";
 import DefaultCvzClanMembersService from "./services/impl/default-cvz-clan-members-service.js";
 import DefaultCvzClanMembersFacade from "./facades/impl/default-cvz-clan-members-facade.js";
+import DefaultImageConversionService from "./services/impl/default-image-conversion-service.js";
 import DefaultForumImagesService from "./services/impl/default-forum-images-service.js";
 import ForumGroupsController from "./controllers/forum-groups-controller.js";
 import DefaultForumGroupsModel from "./models/impl/postgres/forum-groups/default-forum-groups-model.js";
@@ -153,12 +154,17 @@ const userCharacterInteractionsService = new DefaultUserCharacterInteractionsSer
     userCharacterInteractionsModel: new DefaultUserCharacterInteractionsModel(),
     entityError: PostgresErrors.userCharacterInteractions
 });
+const characterImageConversionService = new DefaultImageConversionService({
+    converterOrigin: imageConverterOrigin,
+    invalidImageError: { apiError: API_ERROR.characterImageInvalid, message: "No se pudo convertir la imagen" }
+});
 const characterImagesDirectory = join(imageDirectory, "character-images");
 const townCharactersFacade = new DefaultTownCharactersFacade({
     townCharactersService,
     characterGiftsService,
     giftsService,
     characterImagesService: new DefaultCharacterImagesService({
+        imageConversionService: characterImageConversionService,
         imageStorage: new FileImageStorage({ imageDirectory: characterImagesDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
         notFoundError: { apiError: API_ERROR.townCharacterImageNotFound, message: "El personaje no tiene imagen" }
     }),
@@ -171,6 +177,7 @@ const townCharactersFacade = new DefaultTownCharactersFacade({
 const squadCatImagesDirectory = join(imageDirectory, "squad-cat-images");
 const squadCatSkinImagesDirectory = join(imageDirectory, "squad-cat-skin-images");
 const squadCatSkinImagesService = new DefaultCharacterImagesService({
+    imageConversionService: characterImageConversionService,
     imageStorage: new FileImageStorage({ imageDirectory: squadCatSkinImagesDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
     notFoundError: { apiError: API_ERROR.squadCatSkinImageNotFound, message: "La skin no tiene imagen" }
 });
@@ -181,6 +188,7 @@ const squadCatSkinsFacade = new DefaultSquadCatSkinsFacade({
 });
 const squadCatsFacade = new DefaultSquadCatsFacade({
     squadCatImagesService: new DefaultCharacterImagesService({
+        imageConversionService: characterImageConversionService,
         imageStorage: new FileImageStorage({ imageDirectory: squadCatImagesDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
         notFoundError: { apiError: API_ERROR.squadCatImageNotFound, message: "El gato de escuadrón no tiene imagen" }
     }),
@@ -201,7 +209,13 @@ const forumCategoriesService = new DefaultForumCategoriesService({ forumCategori
 const forumThreadsService = new DefaultForumThreadsService({ forumThreadsModel: new DefaultForumThreadsModel(), entityError: PostgresErrors.forumThreads });
 const forumPostsService = new DefaultForumPostsService({ forumPostsModel: new DefaultForumPostsModel(), entityError: PostgresErrors.forumPosts });
 const forumImagesDirectory = join(imageDirectory, "forum-images");
-const forumImagesService = new DefaultForumImagesService({ imageDirectory: forumImagesDirectory, converterOrigin: imageConverterOrigin });
+const forumImagesService = new DefaultForumImagesService({
+    imageDirectory: forumImagesDirectory,
+    imageConversionService: new DefaultImageConversionService({
+        converterOrigin: imageConverterOrigin,
+        invalidImageError: { apiError: API_ERROR.forumImageInvalid, message: "No se pudo convertir la imagen" }
+    })
+});
 const forumGroupsFacade = new DefaultForumGroupsFacade({ forumGroupsService, forumImagesService, forumCategoriesService, forumThreadsService, forumPostsService, readSnapshot, tx });
 const forumCategoriesFacade = new DefaultForumCategoriesFacade({ forumCategoriesService, forumThreadsService, forumPostsService, forumImagesService, readSnapshot, tx });
 const forumThreadsFacade = new DefaultForumThreadsFacade({ forumThreadsService, forumImagesService, forumCategoriesService, forumPostsService, readSnapshot, tx });
