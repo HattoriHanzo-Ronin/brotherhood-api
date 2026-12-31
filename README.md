@@ -137,7 +137,7 @@ TypeScript compiles to `dist/`. Rebuild after changing source files before start
 
 ### Testing
 
-Install the converter dependencies before running the forum image integration tests.
+Install the converter dependencies before running the image conversion integration tests.
 
 ```bash
 pnpm --dir image-converter install --frozen-lockfile
@@ -146,7 +146,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, versioned gift listings and notifications, squad-cat skill replacement, skin persistence, role combinations, image cleanup, forum moderation, title search, attachment conversion, scoped role assignment, clan membership writes, large-counter precision and optional clan-data mapping. The tests run without a live PostgreSQL server.
+Tests currently cover environment validation, required database secret configuration, SQL column formatting, shared UUID validation, HTTP error responses, JSON parsing and payload errors, log output, retention, scheduled cleanup, diagnostic sanitization, version precision, changed-resource filtering, user access rules, user validation, role mappings, token claims, refresh rotation, authentication cookies, user administration endpoints, account linking, the WebSocket session lifecycle, PostgreSQL notification delivery, private log browsing, shared image storage, town-character endpoints, user interaction isolation, UTC date validation, versioned gift listings and notifications, squad-cat skill replacement, skin persistence, role combinations, image cleanup, forum moderation, title search, shared JPEG/PNG conversion, WebP passthrough, scoped role assignment, clan membership writes, large-counter precision and optional clan-data mapping. The tests run without a live PostgreSQL server.
 
 ## PostgreSQL Infrastructure
 
@@ -351,7 +351,11 @@ Log browsing and its watcher are local to the API process and its configured fil
 
 Reads return null for missing files and symbolic links, and reject non-regular or oversized stored files. Writes remove their temporary file on failure; if cleanup also fails, both errors are preserved. Deleting a missing image is allowed. The process needs permission to create, read, write and remove files in the configured image directory.
 
-`CharacterImagesSchema` accepts `image/webp` and checks supported WebP container signatures and chunk boundaries, with a maximum of 5 MiB. PNG and JPEG are not supported. These checks identify the container; images are not decoded or transcoded. Upload validation belongs at the schema boundary before storage.
+`CharacterImagesSchema` accepts raw `image/jpeg`, `image/png` and `image/webp` uploads up to 5 MiB. It checks that bytes match the declared format and validates supported WebP container signatures and chunk boundaries. Forum attachments reuse the same upload schema.
+
+`DefaultCharacterImagesService` converts JPEG and PNG through the shared `ImageConversionService` before atomic storage. The forum uses the same HTTP conversion implementation. Both connect to the standalone `image-converter` through `IMAGE_CONVERTER_URL`. Converted images use WebP quality 90 and fit within 1600 × 1600 pixels while preserving aspect ratio. Valid WebP uploads are stored byte for byte.
+
+Town-character, squad-cat and skin image writes retain their PUT/PATCH routes, ADMIN and CVZ requirements and 204 responses. Unsupported media types return `415 UNSUPPORTED_CHARACTER_IMAGE_TYPE`, mismatched bytes return `400 VALIDATION_FAILED`, and decoding failures return `422 CHARACTER_IMAGE_INVALID`. Excess input or converted output returns `413 PAYLOAD_TOO_LARGE`. Conversion failures preserve the previous image. Reads return the stored WebP image.
 
 `DefaultCharacterImagesService` delegates storage operations and checks the format when reading. A missing image produces the entity-specific `404` supplied through its dependencies; an invalid stored image raises an unexpected error for diagnosis. The storage component handles bytes independently of entity existence and access permissions, which remain the responsibility of the consuming entity's endpoints and facade.
 
@@ -389,7 +393,7 @@ Adding a relation with `POST /town-characters/:id/gifts` does not replace the ch
 | `PATCH /town-characters/:id/gifts/:giftId` and `PUT /town-characters/:id/gifts/:giftId` | Both roles; receives `{ friendship_points }` and corrects that existing relation only |
 | `DELETE /town-characters/:id` | Both roles; deletes the character and returns `{ id }` |
 | `GET /town-characters/:id/image` | Public; returns the existing character's WebP image |
-| `PATCH /town-characters/:id/image` and `PUT /town-characters/:id/image` | Both roles; raw `image/webp` up to 5 MiB; returns `204` |
+| `PATCH /town-characters/:id/image` and `PUT /town-characters/:id/image` | Both roles; raw `image/jpeg`, `image/png` or `image/webp` up to 5 MiB; returns `204` |
 
 All character and image writes require **both roles at once**, an access cookie and the origin check. Character JSON bodies are limited to 16 KiB. Town-character listing still requires only CVZ, while image reading remains public.
 
@@ -435,7 +439,7 @@ Creation receives name, rarity, attack, attack_speed, critical_chance, attack_ra
 
 Omitting skills during an update preserves them. Supplying the array replaces the collection, and [] removes all skills. A skill retaining its name keeps its UUID. The facade saves cats and skills transactionally. The external database must provide squad_cats, squad_cat_skills and the squad_cat_rarity type.
 
-GET /squad-cats/:id/image is public. PUT/PATCH on that path require both ADMIN and CVZ, accept raw image/webp up to 5 MiB and return 204. The API checks that the cat exists and stores its image under IMG_DIR/squad-cat-images/<id>. Deletion removes the image. Both character entities share ImageStorage. Startup creates character-images, squad-cat-images and squad-cat-skin-images below IMG_DIR if necessary.
+GET /squad-cats/:id/image is public. PUT/PATCH on that path require both ADMIN and CVZ, accept raw image/jpeg, image/png or image/webp up to 5 MiB and return 204. The API checks that the cat exists and stores its image under IMG_DIR/squad-cat-images/<id>. Deletion removes the image. Both character entities share ImageStorage. Startup creates character-images, squad-cat-images and squad-cat-skin-images below IMG_DIR if necessary.
 
 ## CVZ Events
 
@@ -468,7 +472,7 @@ Each skin has its own UUID and belongs to one squad cat through cat_id. Multiple
 | PUT/PATCH /squad-cat-skins/:id | Both roles; partial update of name and attack_percentage; returns the updated skin |
 | DELETE /squad-cat-skins/:id | Both roles; removes metadata and its image, returning `{ id }` |
 | GET /squad-cat-skins/:id/image | Public; returns the WebP image of an existing skin |
-| PUT/PATCH /squad-cat-skins/:id/image | Both roles; raw image/webp up to 5 MiB; returns 204 |
+| PUT/PATCH /squad-cat-skins/:id/image | Both roles; raw image/jpeg, image/png or image/webp up to 5 MiB; returns 204 |
 
 Metadata requests use JSON up to 16 KiB, and mutations validate the configured origin. Names are trimmed, non-empty, at most 100 characters and preserve case. attack_percentage is a number from 0 to 999.99 with at most two decimal places. Empty updates, nulls and additional fields are rejected. The owning cat is fixed after creation; cat_id is not an update field.
 
@@ -604,6 +608,7 @@ src/
         forum-threads/
         forum-posts/
         forum-images/
+        image-conversion/
         cvz-events/
         cvz-clan-members/
         data-versions/
