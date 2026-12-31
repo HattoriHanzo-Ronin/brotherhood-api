@@ -156,6 +156,7 @@ describe("Squad cats HTTP", () => {
             entityError: PostgresErrors.squadCats
         });
         const squadCatSkinImagesService = new DefaultCharacterImagesService({
+            imageConversionService: { convert: vi.fn(async () => WEBP_IMAGE) },
             imageStorage: new FileImageStorage({ imageDirectory: join(imageDirectory, "skin-images"), maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
             notFoundError: { apiError: "SQUAD_CAT_SKIN_IMAGE_NOT_FOUND", message: "La skin no tiene imagen" }
         });
@@ -210,6 +211,7 @@ describe("Squad cats HTTP", () => {
         const squadCatsFacade = new DefaultSquadCatsFacade<SquadTransaction>({
             squadCatSkinsService, squadCatSkinImagesService,
             squadCatImagesService: new DefaultCharacterImagesService({
+                imageConversionService: { convert: vi.fn(async () => WEBP_IMAGE) },
                 imageStorage: new FileImageStorage({ imageDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
                 notFoundError: { apiError: "SQUAD_CAT_IMAGE_NOT_FOUND", message: "El gato de escuadrón no tiene imagen" }
             }),
@@ -375,11 +377,27 @@ describe("Squad cats HTTP", () => {
         expect(await deleted.json()).toMatchObject({ code: "SQUAD_CAT_NOT_FOUND" });
     });
 
+    it("converts PNG and JPEG uploads for cats and skins", async () => {
+        const access = await login("manager");
+        const created = await app.request("/squad-cat-skins", { method: "POST", ...json({ cat_id: CAT_ID, name: "Conversion skin", attack_percentage: 5 }, access) });
+        expect(created.status).toBe(201);
+        const { id } = await created.json();
+        for (const path of [`/squad-cats/${CAT_ID}/image`, `/squad-cat-skins/${id}/image`]) {
+            for (const [contentType, bytes, method] of [["image/png", Buffer.from("89504e470d0a1a0a", "hex"), "PUT"], ["image/jpeg", Buffer.from("ffd8ff", "hex"), "PATCH"]] as const) {
+                const response = await app.request(path, { method, headers: { Cookie: access, "Content-Type": contentType }, body: new Uint8Array(bytes) });
+                expect(response.status).toBe(204);
+                const image = await app.request(path);
+                expect(image.headers.get("Content-Type")).toBe("image/webp");
+                expect(Buffer.from(await image.arrayBuffer())).toEqual(WEBP_IMAGE);
+            }
+        }
+    });
+
     it("rejects invalid images and unknown cats without storing files", async () => {
         const access = await login("manager");
         for (const [id, contentType, bytes, status] of [
-            [CAT_ID, "image/png", WEBP_IMAGE, 415],
-            [CAT_ID, "image/jpeg", WEBP_IMAGE, 415],
+            [CAT_ID, "image/png", WEBP_IMAGE, 400],
+            [CAT_ID, "image/jpeg", WEBP_IMAGE, 400],
             [CAT_ID, "image/webp", Buffer.from("invalid"), 400],
             [CAT_ID, "image/webp", Buffer.alloc(CHARACTER_IMAGE_MAX_BYTES + 1), 413],
             [SKILL_ID, "image/webp", WEBP_IMAGE, 404],
@@ -531,7 +549,7 @@ describe("Squad cats HTTP", () => {
         }
 
         for (const [id, contentType, bytes, status] of [
-            [SKIN_ID, "image/png", WEBP_IMAGE, 415], [SKIN_ID, "image/jpeg", WEBP_IMAGE, 415],
+            [SKIN_ID, "image/png", WEBP_IMAGE, 400], [SKIN_ID, "image/jpeg", WEBP_IMAGE, 400],
             [SKIN_ID, "image/webp", Buffer.from("bad"), 400],
             [SKIN_ID, "image/webp", Buffer.alloc(CHARACTER_IMAGE_MAX_BYTES + 1), 413],
             [SKILL_ID, "image/webp", WEBP_IMAGE, 404]

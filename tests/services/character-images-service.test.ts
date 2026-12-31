@@ -14,6 +14,7 @@ function createService(): { service: DefaultCharacterImagesService; storage: Ima
     return {
         storage,
         service: new DefaultCharacterImagesService({
+            imageConversionService: { convert: vi.fn(async () => IMAGE) },
             imageStorage: storage, notFoundError: { apiError: "IMAGE_NOT_FOUND", message: "Imagen no encontrada" }
         })
     };

@@ -243,6 +243,7 @@ describe("Town characters and gifts HTTP", () => {
                 entityError: PostgresErrors.townCharacters
             }),
             characterImagesService: new DefaultCharacterImagesService({
+                imageConversionService: { convert: vi.fn(async () => WEBP_IMAGE) },
                 imageStorage: new FileImageStorage({ imageDirectory, maxBytes: CHARACTER_IMAGE_MAX_BYTES }),
                 notFoundError: { apiError: "TOWN_CHARACTER_IMAGE_NOT_FOUND", message: "El personaje no tiene imagen" }
             }),
@@ -872,6 +873,18 @@ describe("Town characters and gifts HTTP", () => {
         expect(await afterDelete.json()).toMatchObject({ code: "TOWN_CHARACTER_NOT_FOUND" });
     });
 
+    it("accepts JPEG and PNG uploads and serves their converted WebP bytes", async () => {
+        const access = await login("manager");
+        for (const [contentType, bytes, method] of [["image/png", PNG_IMAGE, "PUT"], ["image/jpeg", JPEG_IMAGE, "PATCH"]] as const) {
+            const path = `/town-characters/${FIRST_ID}/image`;
+            const response = await app.request(path, { method, headers: { Cookie: access, "Content-Type": contentType }, body: new Uint8Array(bytes) });
+            expect(response.status).toBe(204);
+            const image = await app.request(path);
+            expect(image.headers.get("Content-Type")).toBe("image/webp");
+            expect(Buffer.from(await image.arrayBuffer())).toEqual(WEBP_IMAGE);
+        }
+    });
+
     it("rejects other formats, invalid bytes, excess size and images for unknown characters", async () => {
         const access = await login("manager");
         async function upload(id: string, mediaType: string, bytes: Buffer): Promise<Response> {
@@ -884,8 +897,8 @@ describe("Town characters and gifts HTTP", () => {
 
         for (const [type, bytes, status, code] of [
             ["image/gif", Buffer.from("GIF89a"), 415, "UNSUPPORTED_CHARACTER_IMAGE_TYPE"],
-            ["image/jpeg", JPEG_IMAGE, 415, "UNSUPPORTED_CHARACTER_IMAGE_TYPE"],
-            ["image/png", PNG_IMAGE, 415, "UNSUPPORTED_CHARACTER_IMAGE_TYPE"],
+            ["image/jpeg", PNG_IMAGE, 400, "VALIDATION_FAILED"],
+            ["image/png", JPEG_IMAGE, 400, "VALIDATION_FAILED"],
             ["image/webp", PNG_IMAGE, 400, "VALIDATION_FAILED"],
             ["image/webp", WEBP_IMAGE.subarray(0, -2), 400, "VALIDATION_FAILED"],
             ["image/webp", Buffer.alloc(5 * 1024 * 1024 + 1), 413, "PAYLOAD_TOO_LARGE"]

@@ -1,3 +1,4 @@
+import DefaultImageConversionService from "../../src/services/impl/default-image-conversion-service.js";
 import { vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,7 +37,12 @@ type ForumTransaction = {
 };
 
 export default function createForumFixture(imageDirectory = join(tmpdir(), randomUUID()), converterOrigin = "http://127.0.0.1:8001") {
-    const forumImagesService = new DefaultForumImagesService({ imageDirectory, converterOrigin });
+    const forumImagesService = new DefaultForumImagesService({
+        imageDirectory,
+        imageConversionService: new DefaultImageConversionService({
+            converterOrigin, invalidImageError: { apiError: "FORUM_IMAGE_INVALID", message: "No se pudo convertir la imagen" }
+        })
+    });
     let state: ForumTransaction = { groups: new Map(), categories: new Map(), threads: new Map(), posts: new Map(), authors: new Map() };
     const controls: { rejectPostWrites: boolean; afterThreadsRead?: () => Promise<void>; locks: string[] } = { rejectPostWrites: false, locks: [] };
     let pendingTransaction = Promise.resolve();
